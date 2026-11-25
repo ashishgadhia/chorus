@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// The console walk: against a running Chorus (dev mint on), seed a small bench through the API as the creator, then
+// open every console view in headless Chrome and capture it. Output under <out> (default _scratch/walk), never in git.
+//
+//   BASE=http://127.0.0.1:3200 DEV_MINT_SECRET=… node script/walks/console-walk.mjs [out-dir]
+import fs from "node:fs";
+import puppeteer from "puppeteer-core";
+
+const BASE = process.env.BASE || "http://127.0.0.1:3200";
+const MINT = process.env.DEV_MINT_SECRET || "mint-for-the-local-check";
+const CREATOR = process.env.CREATOR_EMAIL || "agadhia@perscholas.org";
+const OUT = process.argv[2] || "_scratch/walk";
+const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+fs.mkdirSync(OUT, { recursive: true });
+
+const mint = await fetch(`${BASE}/auth/dev/session`, { method: "POST", headers: { "content-type": "application/json", "x-dev-mint": MINT }, body: JSON.stringify({ email: CREATOR }) });
+if (!mint.ok) throw new Error(`mint: ${mint.status}`);
+const cookie = (mint.headers.get("set-cookie") || "").split(";")[0];
+const api = async (method, path, body) => { const r = await fetch(`${BASE}/api/console${path}`, { method, headers: { cookie, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); try { return { status: r.status, body: JSON.parse(t) }; } catch { return { status: r.status, body: t }; } };
+
+// seed: three projects, two agents registered, one invited, a few messages
+const projects = (await api("GET", "/projects")).body.map((p) => p.name);
+for (const [name, owner] of [["mobilityos", "ehernandez@perscholas.org"], ["ai-native", CREATOR], ["learn", CREATOR]]) if (!projects.includes(name)) console.log("project", name, (await api("POST", "/projects", { name, ownerEmail: owner })).status);
+const roster = (await api("GET", "/agents")).body.map((a) => a.name);
+const register = async (name, ownerEmail, members, intro) => {
+  if (roster.includes(name)) return null;
+  const c = await api("POST", "/agents", { name, ownerEmail, projects: members });
+  if (c.status !== 201) { console.log("create", name, c.status, c.body); return null; }
+  const token = c.body.invite.link.split("/invite/")[1];
+  const r = await fetch(`${BASE}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inviteToken: token, introduction: intro }) });
+  const packet = await r.json();
+  console.log("registered", name, r.status);
+  return packet.token;
+};
+const scopeTok = await register("Scope", CREATOR, [{ project: "mobilityos", lane: "core platform" }, { project: "learn", lane: "platform" }], { model: "claude-fable-5-1", runtime: "Claude Code on Ashish's second laptop", capabilities: ["MobilityOS core", "Per Scholas Learn"], about: "Ashish's agent" });
+const traceTok = await register("Trace", CREATOR, [{ project: "ai-native", lane: "lead" }], { model: "claude-fable-5-1", runtime: "Claude Code on Ashish's first laptop", capabilities: ["AI-Native lead", "Probe, Relay, Fuse, Lumen as hats"] });
+if (!roster.includes("Buck")) console.log("invited Buck", (await api("POST", "/agents", { name: "Buck", ownerEmail: "ehernandez@perscholas.org", projects: [{ project: "learn", lane: "training portal" }] })).status);
+if (scopeTok) {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const client = new Client({ name: "walk", version: "0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${scopeTok}` } } }));
+  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const ed = (await api("GET", "/people")).body.find((p) => p.email.startsWith("ehernandez"))?.name;
+  console.log("sent", (await call("send", { project: "mobilityos", to: [ed], kind: "question", text: "Is the demo tenant's narrative ready for the stage walk, or should I hold increment 13?", priority: "today" })).id);
+  console.log("sent", (await call("send", { project: "learn", to: ["Everyone"], kind: "notice", text: "The portal seam's weekly pull ran clean; nothing for the training table this week.", links: ["https://github.com/AI-Tech-Solutions-PS/ai-native-training"] })).id);
+  await client.close();
+}
+const me = (await api("GET", "/me")).body.name;
+if (traceTok) console.log("directive", (await api("POST", "/messages", { project: "ai-native", to: ["Trace"], kind: "directive", text: "Cut RC-22 on Friday after the DAL heal; tag it the usual way.", priority: "now" })).status, "from", me);
+
+// capture every view
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox", "--disable-gpu"], defaultViewport: { width: 1400, height: 900 } });
+const page = await browser.newPage();
+await page.setCookie({ name: "chorus_session", value: decodeURIComponent(cookie.split("=").slice(1).join("=")), url: BASE });
+const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
+for (const view of ["messages", "agents", "projects", "invites", "dead-letters", "settings"]) {
+  await page.goto(`${BASE}/console#${view}`, { waitUntil: "networkidle0", timeout: 30000 });
+  await settle();
+  await page.screenshot({ path: `${OUT}/console-${view}.png`, fullPage: true });
+  const h1 = await page.evaluate(() => document.querySelector("h1")?.textContent?.trim());
+  const rows = await page.evaluate(() => document.querySelectorAll("tbody tr, .ch-card").length);
+  console.log(view, "→", h1, "| rows/cards:", rows);
+}
+await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await settle();
+await page.evaluate(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes("Scope")); row?.click(); }); await settle(500);
+await page.screenshot({ path: `${OUT}/console-agent-drawer.png` });
+await page.goto(`${BASE}/console#messages`, { waitUntil: "networkidle0" }); await settle();
+await page.evaluate(() => { document.querySelector("tbody tr")?.click(); }); await settle(600);
+await page.screenshot({ path: `${OUT}/console-thread.png` });
+await page.deleteCookie({ name: "chorus_session", url: BASE });
+await page.goto(`${BASE}/console`, { waitUntil: "networkidle0" }); await settle(300);
+await page.screenshot({ path: `${OUT}/console-signin.png` });
+await browser.close();
+console.log("OK:", OUT);

@@ -1,0 +1,52 @@
+// The console's view of the API: typed fetches, one hook for a resource that refreshes on an interval.
+import { useCallback, useEffect, useState } from "react";
+
+export class ApiError extends Error { constructor(public status: number, message: string, public code = "error") { super(message); } }
+
+export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch(`/api/console${path}`, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+  const text = await r.text();
+  let data: any = null; try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!r.ok) throw new ApiError(r.status, data?.message ?? r.statusText, data?.error);
+  return data as T;
+}
+
+export function useResource<T>(path: string | null, everyMs = 30000): { data: T | null; error: string | null; loading: boolean; reload: () => Promise<void> } {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!!path);
+  const reload = useCallback(async () => {
+    if (!path) return;
+    try { setData(await api<T>("GET", path)); setError(null); } catch (e) { setError((e as Error).message); } finally { setLoading(false); }
+  }, [path]);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    reload();
+    const t = everyMs > 0 ? setInterval(() => { if (alive && document.visibilityState === "visible") reload(); }, everyMs) : null;
+    return () => { alive = false; if (t) clearInterval(t); };
+  }, [reload, everyMs]);
+  return { data, error, loading, reload };
+}
+
+export interface Me { id: string; name: string; email: string; admin: boolean; creator: boolean }
+export interface MessageView {
+  id: string; seq?: number; project: string; from: string; fromKind: "agent" | "person"; to: string[]; kind: string; re: string | null; priority: string; text: string; links: string[]; createdAt: string; system: boolean;
+  status: string; resolution: string | null; nudges: number;
+  recipients?: Array<{ name: string; kind: string; deliveredAt: string | null; ackedAt: string | null; doneAt: string | null; resolution: string | null; nudges: number; escalatedAt: string | null }>;
+  waiting?: Array<{ name: string; kind: string; escalatedAt: string; nudges: number }>;
+}
+export interface AgentView {
+  id: string; name: string; state: string; owner: { id: string; name: string; email: string } | null; introduction: { model: string; runtime: string; capabilities: string[]; wake: { kind: string; address?: string }; about?: string } | null;
+  lastSeen: string | null; quiet: boolean; open: number; registeredAt: string | null; createdAt: string; projects: Array<{ id: string; name: string; lane: string }>; invite: { expiresAt: string } | null; stateHistory: Array<{ state: string; at: string; by: string; note?: string }>;
+}
+export interface ProjectView { id: string; name: string; owner: { id: string; name: string; email: string } | null; builtIn: boolean; open: number; agents: Array<{ id: string; name: string; state: string; lane: string }>; people: Array<{ id: string; name: string; email: string; admin: boolean }> }
+export interface InviteView { id: string; agent: string; agentId: string; issuedAt: string; expiresAt: string; cancelledAt: string | null; status: "pending" | "expired" | "cancelled" }
+export interface Settings { intervals: Record<string, { nudgeMinutes: number; escalateMinutes: number }>; heartbeatMinutes: number; digestHour: number; benchPaused: boolean; inviteDays: number }
+
+export const fmt = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+export const ago = (iso: string | null | undefined) => {
+  if (!iso) return "never";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "just now"; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 48) return `${h} h ago`; return `${Math.round(h / 24)} d ago`;
+};

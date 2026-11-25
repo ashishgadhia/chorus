@@ -1,0 +1,16 @@
+# Build the image, push it to Artifact Registry, roll the instance group (infra/deploy.sh). Triggered on main.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/chorus/chorus:${SHORT_SHA}", "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/chorus/chorus:latest", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["push", "--all-tags", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/chorus/chorus"]
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args: ["infra/deploy.sh", "${SHORT_SHA}"]
+    env: ["PROJECT=${PROJECT_ID}", "REGION=${_REGION}", "ZONE=${_ZONE}"]
+substitutions:
+  _REGION: us-east1
+  _ZONE: us-east1-b
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s

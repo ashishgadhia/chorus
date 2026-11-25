@@ -1,0 +1,7 @@
+node_modules
+apps/console/node_modules
+apps/console/dist
+_scratch
+.git
+*.log
+.env*

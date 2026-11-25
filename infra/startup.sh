@@ -1,0 +1,37 @@
+#!/bin/bash
+# Startup script for the Container-Optimized OS instance. Runs two containers with Docker (present on COS):
+# Caddy for HTTPS with an automatic certificate at the hostname, and Chorus itself. Secrets reach Chorus as
+# *_SECRET_NAME variables; the process reads the values from Secret Manager at boot with the instance's service
+# account. Nothing secret is written to disk.
+set -euo pipefail
+md() { curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1"; }
+IMAGE=$(md chorus-image)
+HOSTNAME_=$(md chorus-hostname)
+PROJECT=$(md chorus-project)
+REGION=$(echo "$IMAGE" | cut -d- -f1-2)
+
+mkdir -p /var/chorus/caddy
+cat > /var/chorus/Caddyfile <<EOF
+${HOSTNAME_} {
+  reverse_proxy 127.0.0.1:3200
+  encode gzip
+}
+EOF
+
+# docker auth for Artifact Registry with the instance's service account
+TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])' 2>/dev/null || true)
+if [ -n "$TOKEN" ]; then echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${IMAGE%%/*}" >/dev/null 2>&1 || true; fi
+
+docker network inspect chorus >/dev/null 2>&1 || docker network create chorus
+docker rm -f chorus caddy >/dev/null 2>&1 || true
+docker pull "$IMAGE"
+
+docker run -d --name chorus --restart unless-stopped --network host --log-driver json-file --log-opt max-size=20m --log-opt max-file=5 \
+  -e DEPLOY_ENV=production -e PORT=3200 -e PUBLIC_URL="https://${HOSTNAME_}" -e GCP_PROJECT="$PROJECT" \
+  -e MONGODB_URI_SECRET_NAME=chorus-mongodb-uri -e SESSION_SECRET_SECRET_NAME=chorus-session-secret \
+  -e GOOGLE_CLIENT_ID_SECRET_NAME=chorus-google-client-id -e GOOGLE_CLIENT_SECRET_SECRET_NAME=chorus-google-client-secret \
+  -e SENDGRID_API_KEY_SECRET_NAME=chorus-sendgrid-api-key -e MAIL_PROVIDER=sendgrid -e MAIL_FROM="Chorus <noreply-NextGen@perscholas.org>" \
+  -e ADMIN_EMAILS="agadhia@perscholas.org,ehernandez@perscholas.org" -e CREATOR_EMAIL=agadhia@perscholas.org \
+  "$IMAGE"
+
+docker run -d --name caddy --restart unless-stopped --network host -v /var/chorus/Caddyfile:/etc/caddy/Caddyfile:ro -v /var/chorus/caddy:/data caddy:2

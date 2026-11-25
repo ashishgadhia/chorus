@@ -12,7 +12,10 @@
     "start": "tsx src/index.ts",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "dev:console": "npm run dev --workspace apps/console",
+    "build:console": "npm run build --workspace apps/console",
+    "check:console": "npm run check --workspace apps/console"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -29,6 +32,7 @@
     "@types/node": "^22.20.7",
     "@types/supertest": "^6.0.3",
     "mongodb-memory-server": "^10.4.3",
+    "puppeteer-core": "^24.43.1",
     "supertest": "^7.3.2",
     "typescript": "^5.6.3",
     "vitest": "^4.1.12"
@@ -36,5 +40,8 @@
   "allowScripts": {
     "esbuild@0.28.2": true,
     "mongodb-memory-server@10.4.3": true
-  }
+  },
+  "workspaces": [
+    "apps/console"
+  ]
 }
