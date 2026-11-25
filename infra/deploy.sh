@@ -15,8 +15,12 @@ CURRENT_NAME="${CURRENT##*/}"
 HOSTNAME_=$(gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format 'value(properties.metadata.items.chorus-hostname)' 2>/dev/null || gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format json | python3 -c 'import json,sys;print(next(i["value"] for i in json.load(sys.stdin)["properties"]["metadata"]["items"] if i["key"]=="chorus-hostname"))')
 IP=$(gcloud compute addresses describe chorus-ip --region "$REGION" --project "$PROJECT" --format 'value(address)')
 
-echo "== template $NEW from $CURRENT_NAME, image ${REPO_URL}:${TAG}"
-gcloud compute instance-templates create "$NEW" --project "$PROJECT" --source-instance-template "$CURRENT_NAME" --region "$REGION" --address "$IP" \
+MACHINE=$(gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format 'value(properties.machineType)')
+SA=$(gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format 'value(properties.serviceAccounts[0].email)')
+echo "== template $NEW (after $CURRENT_NAME), image ${REPO_URL}:${TAG}"
+gcloud compute instance-templates create "$NEW" --project "$PROJECT" --region "$REGION" \
+  --machine-type "${MACHINE:-e2-small}" --image-family cos-stable --image-project cos-cloud --boot-disk-size 20GB \
+  --service-account "$SA" --scopes cloud-platform --tags chorus --address "$IP" \
   --metadata-from-file startup-script=infra/startup.sh \
   --metadata "chorus-image=${REPO_URL}:${TAG},chorus-hostname=${HOSTNAME_},chorus-project=${PROJECT}"
 
