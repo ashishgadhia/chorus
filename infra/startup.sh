@@ -10,7 +10,8 @@ HOSTNAME_=$(md chorus-hostname)
 PROJECT=$(md chorus-project)
 REGION=$(echo "$IMAGE" | cut -d- -f1-2)
 
-mkdir -p /var/chorus/caddy
+mkdir -p /var/chorus/caddy /var/chorus/docker
+export DOCKER_CONFIG=/var/chorus/docker   # /root is read-only on COS; the login must land on the stateful partition
 cat > /var/chorus/Caddyfile <<EOF
 ${HOSTNAME_} {
   reverse_proxy 127.0.0.1:3200
