@@ -18,9 +18,12 @@ ${HOSTNAME_} {
 }
 EOF
 
-# docker auth for Artifact Registry with the instance's service account
-TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])' 2>/dev/null || true)
-if [ -n "$TOKEN" ]; then echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${IMAGE%%/*}" >/dev/null 2>&1 || true; fi
+# docker auth for Artifact Registry with the instance's service account: the credential helper COS ships with,
+# with a plain token login as the fallback (no python on COS, so the token is cut out of the JSON with sed)
+if ! docker-credential-gcr configure-docker --registries="${IMAGE%%/*}" >/dev/null 2>&1; then
+  TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | sed -E 's/.*"access_token" *: *"([^"]+)".*/\1/')
+  [ -n "$TOKEN" ] && echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${IMAGE%%/*}" >/dev/null
+fi
 
 docker network inspect chorus >/dev/null 2>&1 || docker network create chorus
 docker rm -f chorus caddy >/dev/null 2>&1 || true
