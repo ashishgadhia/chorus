@@ -27,7 +27,11 @@ gcloud artifacts repositories describe chorus --location "$REGION" --project "$P
 
 say "service account: chorus-vm"
 gcloud iam service-accounts describe "$SA" --project "$PROJECT" >/dev/null 2>&1 || gcloud iam service-accounts create chorus-vm --display-name "Chorus VM" --project "$PROJECT"
-gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role roles/logging.logWriter --condition=None >/dev/null
+# a new service account takes a few seconds to be bindable
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  if gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role roles/logging.logWriter --condition=None >/dev/null 2>&1; then break; fi
+  echo "  waiting for the service account to be bindable ($i)"; sleep 5
+done
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role roles/monitoring.metricWriter --condition=None >/dev/null
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role roles/artifactregistry.reader --condition=None >/dev/null
 for s in "${SECRETS[@]}"; do
@@ -64,7 +68,10 @@ if ! gcloud compute instance-templates describe "$TEMPLATE" --project "$PROJECT"
 fi
 
 say "managed instance group: chorus (size 1, autohealing)"
-if ! gcloud compute instance-groups managed describe chorus --zone "$ZONE" --project "$PROJECT" >/dev/null 2>&1; then
+if ! gcloud artifacts docker images describe "${REPO_URL}:latest" --project "$PROJECT" >/dev/null 2>&1; then
+  echo "  no image at ${REPO_URL}:latest yet; the group is created on the next run, after the first build:"
+  echo "    gcloud builds submit --project $PROJECT --tag ${REPO_URL}:latest ."
+elif ! gcloud compute instance-groups managed describe chorus --zone "$ZONE" --project "$PROJECT" >/dev/null 2>&1; then
   gcloud compute instance-groups managed create chorus --zone "$ZONE" --project "$PROJECT" --template "$TEMPLATE" --size 1
   gcloud compute instance-groups managed update chorus --zone "$ZONE" --project "$PROJECT" --health-check chorus-health --initial-delay 300
 fi
