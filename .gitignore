@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+_scratch/
+apps/console/dist/
+*.log
+.DS_Store

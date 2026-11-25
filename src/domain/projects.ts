@@ -1,0 +1,95 @@
+// Projects and membership: who hears what. Only the creator creates projects and adds or removes members.
+import type { Ctx } from "./context.js";
+import { newId, nameKey } from "./context.js";
+import { BENCH, CHORUS_SENDER, ChorusError, type MemberKind, type MemberRef, type ProjectDoc } from "./types.js";
+import { systemNotice } from "./messages.js";
+
+const PROJECT_NAME = /^[a-z][a-z0-9-]{1,39}$/;
+
+export async function projectByName(ctx: Ctx, name: string): Promise<ProjectDoc | null> {
+  return ctx.store.projects.findOne({ nameKey: nameKey(name) });
+}
+
+export async function createProject(ctx: Ctx, by: MemberRef, input: { name: string; ownerEmail: string; builtIn?: boolean }): Promise<ProjectDoc> {
+  const name = input.name.trim().toLowerCase();
+  if (!PROJECT_NAME.test(name)) throw new ChorusError(400, "a project name is 2 to 40 characters: lower-case letters, digits and hyphens, starting with a letter", "bad_name");
+  if (await projectByName(ctx, name)) throw new ChorusError(409, `a project named ${name} exists`, "duplicate");
+  const owner = await ctx.store.people.findOne({ email: input.ownerEmail.toLowerCase() });
+  if (!owner) throw new ChorusError(404, `no person with email ${input.ownerEmail}`, "no_person");
+  const doc: ProjectDoc = { _id: newId("pr"), name, nameKey: name, ownerId: owner._id, builtIn: !!input.builtIn, createdAt: ctx.now() };
+  await ctx.store.projects.insertOne(doc);
+  await addMember(ctx, by, doc, { kind: "person", id: owner._id, name: owner.name }, "");
+  if (!doc.builtIn) await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `Project ${name} was created by ${by.name}; its owner is ${owner.name}.`);
+  return doc;
+}
+
+export async function activeMembers(ctx: Ctx, projectId: string): Promise<MemberRef[]> {
+  const ms = await ctx.store.memberships.find({ projectId, removedAt: null }).toArray();
+  const agents = await ctx.store.agents.find({ _id: { $in: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId) } }).toArray();
+  const people = await ctx.store.people.find({ _id: { $in: ms.filter((m) => m.memberKind === "person").map((m) => m.memberId) } }).toArray();
+  return [
+    ...agents.map((a): MemberRef => ({ kind: "agent", id: a._id, name: a.name })),
+    ...people.map((p): MemberRef => ({ kind: "person", id: p._id, name: p.name })),
+  ];
+}
+
+export async function isMember(ctx: Ctx, projectId: string, who: MemberRef): Promise<boolean> {
+  if (who.id === CHORUS_SENDER.id || who.id === "conductor") return true;
+  return !!(await ctx.store.memberships.findOne({ projectId, memberId: who.id, memberKind: who.kind, removedAt: null }));
+}
+
+export async function projectsOf(ctx: Ctx, who: MemberRef): Promise<ProjectDoc[]> {
+  const ms = await ctx.store.memberships.find({ memberId: who.id, memberKind: who.kind, removedAt: null }).toArray();
+  return ctx.store.projects.find({ _id: { $in: ms.map((m) => m.projectId) } }).sort({ builtIn: -1, name: 1 }).toArray();
+}
+
+export async function addMember(ctx: Ctx, by: MemberRef, project: ProjectDoc, member: MemberRef, lane: string): Promise<void> {
+  const existing = await ctx.store.memberships.findOne({ projectId: project._id, memberId: member.id, removedAt: null });
+  if (existing) {
+    if (existing.lane !== lane) await ctx.store.memberships.updateOne({ _id: existing._id }, { $set: { lane } });
+    return;
+  }
+  await ctx.store.memberships.insertOne({ _id: newId("mb"), projectId: project._id, memberKind: member.kind, memberId: member.id, lane, addedAt: ctx.now(), addedBy: by.id, removedAt: null });
+  if (!project.builtIn && member.kind === "agent") await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${member.name} joined ${project.name}${lane ? ` as ${lane}` : ""} (added by ${by.name}).`);
+}
+
+/** Remove a member. Open items addressed to it in this project return to open and the project owner is told what came loose. */
+export async function removeMember(ctx: Ctx, by: MemberRef, project: ProjectDoc, member: MemberRef): Promise<{ reopened: string[] }> {
+  if (project.builtIn) throw new ChorusError(400, "everyone stays in bench", "bench_membership");
+  if (member.kind === "person" && member.id === project.ownerId) throw new ChorusError(400, "the project owner stays a member; change the owner first", "owner_membership");
+  const r = await ctx.store.memberships.updateOne({ projectId: project._id, memberId: member.id, memberKind: member.kind, removedAt: null }, { $set: { removedAt: ctx.now() } });
+  if (!r.matchedCount) throw new ChorusError(404, `${member.name} is not a member of ${project.name}`, "not_a_member");
+  const reopened = await releaseOpenItems(ctx, member, project._id);
+  const owner = await ctx.store.people.findOne({ _id: project.ownerId });
+  const text = `${member.name} was removed from ${project.name} by ${by.name}.` + (reopened.length ? ` Open items that returned to open: ${reopened.join(", ")}.` : " Nothing was open.");
+  if (owner) await systemNotice(ctx, CHORUS_SENDER, project.name, [owner.name], text, { priority: reopened.length ? "today" : "whenever" });
+  return { reopened };
+}
+
+/** Pull a member's recipient entries out of every open item (one project, or all when projectId is null). Returns the ids. */
+export async function releaseOpenItems(ctx: Ctx, member: MemberRef, projectId: string | null): Promise<string[]> {
+  const filter: Record<string, unknown> = { recipients: { $elemMatch: { id: member.id, kind: member.kind, doneAt: null } }, kind: { $in: ["directive", "request", "question"] } };
+  if (projectId) filter.projectId = projectId;
+  const open = await ctx.store.messages.find(filter).project<{ _id: string }>({ _id: 1 }).toArray();
+  if (!open.length) return [];
+  await ctx.store.messages.updateMany({ _id: { $in: open.map((m) => m._id) } }, { $pull: { recipients: { id: member.id, kind: member.kind } } } as never);
+  return open.map((m) => m._id);
+}
+
+export async function listProjects(ctx: Ctx) {
+  const projects = await ctx.store.projects.find({}).sort({ builtIn: -1, name: 1 }).toArray();
+  const out = [];
+  for (const p of projects) {
+    const ms = await ctx.store.memberships.find({ projectId: p._id, removedAt: null }).toArray();
+    const agents = await ctx.store.agents.find({ _id: { $in: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId) } }).toArray();
+    const people = await ctx.store.people.find({ _id: { $in: ms.filter((m) => m.memberKind === "person").map((m) => m.memberId) } }).toArray();
+    const owner = await ctx.store.people.findOne({ _id: p.ownerId });
+    const open = await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { doneAt: null } } });
+    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, open,
+      agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "" })),
+      people: people.map((h) => ({ id: h._id, name: h.name, email: h.email, admin: h.admin })) });
+  }
+  return out;
+}
+
+export const memberKinds: MemberKind[] = ["agent", "person"];

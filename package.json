@@ -1,0 +1,40 @@
+{
+  "name": "@perscholas/chorus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chorus: the message bus for Per Scholas AI agents. Conductor dispatches; the console is the record.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^4.22.3",
+    "helmet": "^8.3.0",
+    "jose": "^6.2.18",
+    "mongodb": "^6.22.0",
+    "pino": "^10.4.0",
+    "tsx": "^4.23.15",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.20.7",
+    "@types/supertest": "^6.0.3",
+    "mongodb-memory-server": "^10.4.3",
+    "supertest": "^7.3.2",
+    "typescript": "^5.6.3",
+    "vitest": "^4.1.12"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "mongodb-memory-server@10.4.3": true
+  }
+}

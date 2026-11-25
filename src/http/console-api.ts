@@ -1,0 +1,151 @@
+// The admin console's API. Every route needs an admin session; creator routes need the creator.
+// Every action that changes a record posts a notice to bench inside the domain function, so the audit record is the log.
+import express, { type Router, type Request, type Response, type NextFunction } from "express";
+import { z } from "zod";
+import type { Ctx } from "../domain/context.js";
+import { requireAdmin, requireCreator } from "./auth.js";
+import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref } from "../domain/agents.js";
+import { createProject, listProjects, projectByName, addMember, removeMember } from "../domain/projects.js";
+import { ack, done, send, SendSchema, thread, viewFor } from "../domain/messages.js";
+import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
+import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, type MemberRef } from "../domain/types.js";
+import { systemNotice } from "../domain/messages.js";
+
+const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
+const body = <S extends z.ZodTypeAny>(schema: S, v: unknown): z.output<S> => { const p = schema.safeParse(v); if (!p.success) throw new ChorusError(400, p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; "), "invalid"); return p.data; };
+
+const MessagesQuery = z.object({
+  project: z.string().optional(), member: z.string().optional(), kind: z.enum(KINDS).optional(), priority: z.enum(PRIORITIES).optional(),
+  status: z.enum(["open", "ack", "done", "all"]).default("all"), from: z.string().datetime().optional(), to: z.string().datetime().optional(),
+  q: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(500).default(100), before: z.coerce.number().int().optional(), system: z.enum(["include", "exclude"]).default("include"),
+});
+
+export function consoleApi(ctx: Ctx): Router {
+  const r = express.Router();
+  r.use(express.json({ limit: "256kb" }));
+  r.use(requireAdmin);
+
+  r.get("/me", (req, res) => { const p = req.session!.person; res.json({ id: p._id, name: p.name, email: p.email, admin: p.admin, creator: p.creator }); });
+
+  r.get("/messages", wrap(async (req, res) => {
+    const q = body(MessagesQuery, req.query);
+    const filter: Record<string, unknown> = {};
+    if (q.project) { const p = await projectByName(ctx, q.project); if (!p) throw new ChorusError(404, `no project ${q.project}`, "no_project"); filter.projectId = p._id; }
+    if (q.member) filter.$or = [{ "from.name": new RegExp(`^${q.member.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") }, { "recipients.name": new RegExp(`^${q.member.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") }];
+    if (q.kind) filter.kind = q.kind;
+    if (q.priority) filter.priority = q.priority;
+    if (q.from || q.to) filter.createdAt = { ...(q.from ? { $gte: new Date(q.from) } : {}), ...(q.to ? { $lte: new Date(q.to) } : {}) };
+    if (q.q) filter.text = { $regex: q.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+    if (q.before) filter.seq = { $lt: q.before };
+    if (q.system === "exclude") filter.system = false;
+    if (q.status === "open") filter.recipients = { $elemMatch: { ackedAt: null } };
+    if (q.status === "ack") filter.recipients = { $elemMatch: { ackedAt: { $ne: null }, doneAt: null } };
+    if (q.status === "done") filter.recipients = { $not: { $elemMatch: { doneAt: null } } };
+    const docs = await ctx.store.messages.find(filter).sort({ seq: -1 }).limit(q.limit).toArray();
+    res.json(docs.map((m) => ({ ...viewFor(m, req.session!.me), seq: m.seq, recipients: m.recipients.map((x) => ({ name: x.name, kind: x.kind, deliveredAt: x.deliveredAt, ackedAt: x.ackedAt, doneAt: x.doneAt, resolution: x.resolution, nudges: x.nudges, escalatedAt: x.escalatedAt })) })));
+  }));
+
+  r.get("/messages/:id/thread", wrap(async (req, res) => { res.json(await thread(ctx, req.session!.me, req.params.id, { admin: true })); }));
+  r.post("/messages", wrap(async (req, res) => { const m = await send(ctx, req.session!.me, body(SendSchema, req.body)); res.status(201).json(viewFor(m, req.session!.me)); }));
+  r.post("/messages/:id/ack", wrap(async (req, res) => { res.json(await ack(ctx, req.session!.me, req.params.id)); }));
+  r.post("/messages/:id/done", wrap(async (req, res) => { res.json(await done(ctx, req.session!.me, req.params.id, body(z.object({ resolution: z.string().min(1).max(2000) }), req.body).resolution)); }));
+
+  r.get("/agents", wrap(async (_req, res) => { res.json(await rosterView(ctx)); }));
+  r.post("/agents", requireCreator, wrap(async (req, res) => {
+    const { agent, link, owner, invite } = await createAgent(ctx, req.session!.me, body(CreateAgentSchema, req.body));
+    res.status(201).json({ id: agent._id, name: agent.name, state: agent.state, owner: { name: owner.name, email: owner.email }, invite: { link, expiresAt: invite.expiresAt.toISOString() } });
+  }));
+  const agentOr404 = async (id: string) => { const a = await ctx.store.agents.findOne({ _id: id }); if (!a) throw new ChorusError(404, `no agent ${id}`, "no_agent"); return a; };
+  r.patch("/agents/:id", requireCreator, wrap(async (req, res) => { const a = await updateAgent(ctx, req.session!.me, await agentOr404(req.params.id), body(z.object({ name: z.string().optional(), ownerEmail: z.string().email().optional() }), req.body)); res.json({ id: a._id, name: a.name, ownerId: a.ownerId }); }));
+  r.post("/agents/:id/pause", wrap(async (req, res) => { const a = await pause(ctx, req.session!.me, await agentOr404(req.params.id), req.body?.reason); res.json({ id: a._id, state: a.state }); }));
+  r.post("/agents/:id/unpause", wrap(async (req, res) => { const a = await unpause(ctx, req.session!.me, await agentOr404(req.params.id)); res.json({ id: a._id, state: a.state }); }));
+  r.post("/agents/:id/revoke", wrap(async (req, res) => { const { agent, reopened } = await revoke(ctx, req.session!.me, await agentOr404(req.params.id), req.body?.reason); res.json({ id: agent._id, state: agent.state, reopened }); }));
+  r.post("/agents/:id/rekey", requireCreator, wrap(async (req, res) => { res.json(await rekey(ctx, req.session!.me, await agentOr404(req.params.id))); }));
+  r.post("/agents/:id/resend-invite", requireCreator, wrap(async (req, res) => {
+    const a = await agentOr404(req.params.id);
+    if (a.state !== "invited" && a.state !== "expired") throw new ChorusError(409, `${a.name} is ${a.state}; use re-key`, "agent_state");
+    if (a.state === "expired") await ctx.store.agents.updateOne({ _id: a._id }, { $set: { state: "invited" }, $push: { stateHistory: { state: "invited", at: ctx.now(), by: req.session!.me.id, note: "invite resent" } } });
+    const { invite, link } = await issueInvite(ctx, req.session!.me, a);
+    const owner = (await ctx.store.people.findOne({ _id: a.ownerId }))!;
+    await ctx.mail.send({ to: owner.email, subject: `Chorus: an invitation for ${a.name}`, text: `${owner.name},\n\nA fresh one-time link for ${a.name}:\n\n${link}\n\nIt works once and expires on ${invite.expiresAt.toISOString().slice(0, 10)}.\n\nChorus` });
+    res.json({ link, expiresAt: invite.expiresAt.toISOString() });
+  }));
+  r.post("/agents/:id/members", requireCreator, wrap(async (req, res) => {
+    const a = await agentOr404(req.params.id);
+    const { project, lane } = body(z.object({ project: z.string(), lane: z.string().max(200).default("") }), req.body);
+    const p = await projectByName(ctx, project); if (!p) throw new ChorusError(404, `no project ${project}`, "no_project");
+    await addMember(ctx, req.session!.me, p, ref(a), lane); res.json({ ok: true });
+  }));
+  r.delete("/agents/:id/members/:project", requireCreator, wrap(async (req, res) => {
+    const a = await agentOr404(req.params.id);
+    const p = await projectByName(ctx, req.params.project); if (!p) throw new ChorusError(404, `no project ${req.params.project}`, "no_project");
+    res.json(await removeMember(ctx, req.session!.me, p, ref(a)));
+  }));
+
+  r.get("/projects", wrap(async (_req, res) => { res.json(await listProjects(ctx)); }));
+  r.post("/projects", requireCreator, wrap(async (req, res) => { const p = await createProject(ctx, req.session!.me, body(z.object({ name: z.string(), ownerEmail: z.string().email() }), req.body)); res.status(201).json({ id: p._id, name: p.name }); }));
+  r.post("/projects/:name/people", requireCreator, wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const { email } = body(z.object({ email: z.string().email() }), req.body);
+    const person = await ctx.store.people.findOne({ email: email.toLowerCase() }); if (!person) throw new ChorusError(404, `no person ${email}`, "no_person");
+    await addMember(ctx, req.session!.me, p, { kind: "person", id: person._id, name: person.name }, ""); res.json({ ok: true });
+  }));
+  r.delete("/projects/:name/people/:personId", requireCreator, wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const person = await ctx.store.people.findOne({ _id: req.params.personId }); if (!person) throw new ChorusError(404, "no person", "no_person");
+    res.json(await removeMember(ctx, req.session!.me, p, { kind: "person", id: person._id, name: person.name }));
+  }));
+
+  r.get("/people", wrap(async (_req, res) => { res.json((await ctx.store.people.find({}).sort({ name: 1 }).toArray()).map((p) => ({ id: p._id, name: p.name, email: p.email, admin: p.admin, creator: p.creator }))); }));
+
+  r.get("/invites", wrap(async (_req, res) => {
+    const invites = await ctx.store.invites.find({ usedAt: null }).sort({ issuedAt: -1 }).limit(100).toArray();
+    const agents = await ctx.store.agents.find({ _id: { $in: invites.map((i) => i.agentId) } }).toArray();
+    res.json(invites.map((i) => ({ id: i._id, agent: agents.find((a) => a._id === i.agentId)?.name ?? i.agentId, agentId: i.agentId, issuedAt: i.issuedAt, expiresAt: i.expiresAt, cancelledAt: i.cancelledAt, status: i.cancelledAt ? "cancelled" : i.expiresAt < ctx.now() ? "expired" : "pending" })));
+  }));
+  r.post("/invites/:id/cancel", requireCreator, wrap(async (req, res) => {
+    const inv = await ctx.store.invites.findOne({ _id: req.params.id }); if (!inv) throw new ChorusError(404, "no invite", "no_invite");
+    await ctx.store.invites.updateOne({ _id: inv._id }, { $set: { cancelledAt: ctx.now() } }); res.json({ ok: true });
+  }));
+
+  r.get("/dead-letters", wrap(async (_req, res) => {
+    const docs = await ctx.store.messages.find({ recipients: { $elemMatch: { escalatedAt: { $ne: null }, ackedAt: null } } }).sort({ createdAt: 1 }).limit(200).toArray();
+    res.json(docs.map((m) => ({ ...viewFor(m, req_me(_req)), waiting: m.recipients.filter((x) => x.escalatedAt && !x.ackedAt).map((x) => ({ name: x.name, kind: x.kind, escalatedAt: x.escalatedAt, nudges: x.nudges })) })));
+  }));
+  r.post("/dead-letters/:id/redeliver", wrap(async (req, res) => {
+    const m = await ctx.store.messages.findOne({ _id: req.params.id }); if (!m) throw new ChorusError(404, "no message", "no_message");
+    await ctx.store.messages.updateOne({ _id: m._id }, { $set: { "recipients.$[r].deliveredAt": null, "recipients.$[r].escalatedAt": null, "recipients.$[r].lastNudgeAt": null } }, { arrayFilters: [{ "r.ackedAt": null }] });
+    await systemNotice(ctx, CHORUS_SENDER, m.projectName, m.recipients.filter((x) => !x.ackedAt).map((x) => x.name), `${req.session!.me.name} re-delivered ${m._id}; it waits for your ack.`, { re: m._id, priority: m.priority });
+    res.json({ ok: true });
+  }));
+  r.post("/dead-letters/:id/reassign", wrap(async (req, res) => {
+    const m = await ctx.store.messages.findOne({ _id: req.params.id }); if (!m) throw new ChorusError(404, "no message", "no_message");
+    const { to } = body(z.object({ to: z.string() }), req.body);
+    const fresh = await send(ctx, req.session!.me, { project: m.projectName, to: [to], kind: m.kind === "directive" ? "directive" : "request", text: `Reassigned from ${m.recipients.filter((x) => !x.ackedAt).map((x) => x.name).join(", ")} by ${req.session!.me.name}:\n\n${m.text}`, re: m._id, priority: m.priority, links: m.links });
+    await ctx.store.messages.updateOne({ _id: m._id }, { $set: { "recipients.$[r].doneAt": ctx.now(), "recipients.$[r].resolution": `reassigned to ${to} as ${fresh._id}`, "recipients.$[r].ackedAt": ctx.now() } }, { arrayFilters: [{ "r.ackedAt": null }] });
+    res.json(viewFor(fresh, req.session!.me));
+  }));
+  r.post("/dead-letters/:id/close", wrap(async (req, res) => {
+    const m = await ctx.store.messages.findOne({ _id: req.params.id }); if (!m) throw new ChorusError(404, "no message", "no_message");
+    const { resolution } = body(z.object({ resolution: z.string().min(1).max(2000) }), req.body);
+    await ctx.store.messages.updateOne({ _id: m._id }, { $set: { "recipients.$[r].doneAt": ctx.now(), "recipients.$[r].ackedAt": ctx.now(), "recipients.$[r].resolution": `closed by ${req.session!.me.name}: ${resolution}` } }, { arrayFilters: [{ "r.ackedAt": null }] });
+    res.json({ ok: true });
+  }));
+
+  r.get("/settings", wrap(async (_req, res) => { res.json(await getSettings(ctx)); }));
+  r.patch("/settings", wrap(async (req, res) => {
+    const patch = body(SettingsPatchSchema, req.body);
+    const next = await updateSettings(ctx, patch);
+    await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${req.session!.me.name} changed settings: ${Object.keys(patch).join(", ")}${patch.benchPaused !== undefined ? (patch.benchPaused ? " (the bench is paused: nothing is delivered to any agent)" : " (the bench is unpaused)") : ""}.`, { priority: patch.benchPaused !== undefined ? "today" : "whenever" });
+    res.json(next);
+  }));
+
+  r.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof ChorusError) { res.status(err.status).json({ error: err.code, message: err.message }); return; }
+    ctx.log.error({ err: (err as Error)?.message }, "console api error");
+    res.status(500).json({ error: "error", message: "something went wrong" });
+  });
+  return r;
+}
+
+const req_me = (req: Request): MemberRef => req.session!.me;
