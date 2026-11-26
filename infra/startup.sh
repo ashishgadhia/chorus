@@ -10,6 +10,9 @@ HOSTNAME_=$(md chorus-hostname)
 PROJECT=$(md chorus-project)
 REGION=$(echo "$IMAGE" | cut -d- -f1-2)
 
+# COS's host firewall admits only SSH by default: open HTTPS, the certificate challenge port and the health-check port
+for port in 80 443 3200; do iptables -w -C INPUT -p tcp --dport "$port" -j ACCEPT 2>/dev/null || iptables -w -A INPUT -p tcp --dport "$port" -j ACCEPT; done
+
 mkdir -p /var/chorus/caddy /var/chorus/docker
 export DOCKER_CONFIG=/var/chorus/docker   # /root is read-only on COS; the login must land on the stateful partition
 cat > /var/chorus/Caddyfile <<EOF
