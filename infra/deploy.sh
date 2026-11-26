@@ -2,7 +2,7 @@
 # Roll a new image onto the instance group: a fresh instance template that pins the tag, then a rolling replace of the
 # one instance. Cloud Build runs this after the push; a person can run it by hand with an existing tag.
 #
-#   PROJECT=ai-tech-solutions-479919 infra/deploy.sh <tag>
+#   PROJECT=ai-tech-solutions-479919 [HOSTNAME=<new public name>] infra/deploy.sh <tag>
 set -euo pipefail
 TAG="${1:?tag}"
 PROJECT="${PROJECT:?set PROJECT}"
@@ -12,7 +12,9 @@ REPO_URL="${REGION}-docker.pkg.dev/${PROJECT}/chorus/chorus"
 NEW="chorus-$(date +%Y%m%d%H%M%S)-${TAG:0:7}"
 CURRENT=$(gcloud compute instance-groups managed describe chorus --zone "$ZONE" --project "$PROJECT" --format 'value(instanceTemplate)')
 CURRENT_NAME="${CURRENT##*/}"
-HOSTNAME_=$(gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format 'value(properties.metadata.items.chorus-hostname)' 2>/dev/null || gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format json | python3 -c 'import json,sys;print(next(i["value"] for i in json.load(sys.stdin)["properties"]["metadata"]["items"] if i["key"]=="chorus-hostname"))')
+# the hostname carries over from the current template unless HOSTNAME overrides it
+HOSTNAME_="${HOSTNAME:-}"
+[ -n "$HOSTNAME_" ] || HOSTNAME_=$(gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format 'value(properties.metadata.items.chorus-hostname)' 2>/dev/null || gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format json | python3 -c 'import json,sys;print(next(i["value"] for i in json.load(sys.stdin)["properties"]["metadata"]["items"] if i["key"]=="chorus-hostname"))')
 IP=$(gcloud compute addresses describe chorus-ip --region "$REGION" --project "$PROJECT" --format 'value(address)')
 
 MACHINE=$(gcloud compute instance-templates describe "$CURRENT_NAME" --project "$PROJECT" --format 'value(properties.machineType)')
