@@ -3,7 +3,7 @@
 # the firewall rule, the instance template and the managed instance group of one with autohealing. Idempotent: each
 # step skips what exists. Secrets are never read here; the service account is granted access to them by NAME.
 #
-#   PROJECT=ai-tech-solutions-479919 HOSTNAME=chorus.perscholas.org infra/setup.sh
+#   PROJECT=ai-tech-solutions-479919 CHORUS_HOSTNAME=chorus.35-227-40-6.nip.io infra/setup.sh
 #
 # Required secrets in Secret Manager before the first deploy (values set by a person, never by this script):
 #   chorus-mongodb-uri, chorus-session-secret, chorus-google-client-id, chorus-google-client-secret, chorus-sendgrid-api-key
@@ -11,7 +11,7 @@ set -euo pipefail
 PROJECT="${PROJECT:?set PROJECT}"
 REGION="${REGION:-us-east1}"
 ZONE="${ZONE:-us-east1-b}"
-HOSTNAME_="${HOSTNAME:?set HOSTNAME (the public name, e.g. chorus.perscholas.org)}"
+HOSTNAME_="${CHORUS_HOSTNAME:?set CHORUS_HOSTNAME (the public name; not HOSTNAME, which bash fills with the machine name)}"
 MACHINE="${MACHINE:-e2-small}"
 SA="chorus-vm@${PROJECT}.iam.gserviceaccount.com"
 REPO_URL="${REGION}-docker.pkg.dev/${PROJECT}/chorus/chorus"
