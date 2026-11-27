@@ -134,7 +134,7 @@ describe("push and expiry", () => {
     const scope = await h.agentClient(scopeTok);
     const m = await h.call(scope, "send", { project: "mobilityos", to: ["Buck"], kind: "notice", text: "wake up" });
     await scope.close();
-    await new Promise((r) => setTimeout(r, 500));
+    for (let i = 0; i < 50 && !got.length; i++) await new Promise((r) => setTimeout(r, 100)); // the push rides the change stream
     expect(got.length).toBe(1);
     expect(JSON.parse(got[0].body).id).toBe(m.id);
     expect(got[0].sig).toBe(createHmac("sha256", buck.packet.pushSecret).update(got[0].body).digest("hex"));

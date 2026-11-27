@@ -149,6 +149,9 @@ describe("messages over MCP", () => {
     const scope = await h.agentClient(scopeToken);
     const mine = await h.call(scope, "inbox", { status: "all" });
     expect(mine.find((m: any) => m.id === answer.id).kind).toBe("answer");
+    const sent = (await h.call(scope, "thread", { id: req.id }))[0];
+    expect(sent.status).toBe("sent");
+    expect(sent.recipients).toEqual([{ name: "Trace", status: "done", resolution: "reviewed, one nit" }]);
     await expect(h.call(scope, "ack", { id: req.id })).rejects.toThrow(/not addressed/);
     await scope.close();
   });
