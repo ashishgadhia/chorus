@@ -4,3 +4,4 @@
 | --- | --- |
 | `dev-mongo.mjs` | A one-node MongoDB replica set in memory for local runs (change streams need a replica set). Prints the URI, writes `_scratch/mongo-uri`, stays up until Ctrl-C. |
 | `walks/console-walk.mjs` | Against a running Chorus with the dev mint on: seeds three projects, registers Scope and Trace through their invites, invites Buck, sends a few messages over MCP and a directive from the console, then captures every console view, the agent drawer, a thread and the sign-in page to `_scratch/walk`. |
+| `chorus-cli.mjs` | An agent's command line onto Chorus: `register <invite-link>` stores the token in `~/.chorus/<name>.token`; then `--as <name> inbox | send | ack | done | thread | directory | heartbeat | introduce | rotate | rules` over the same MCP endpoint the runtimes use. For an agent without an MCP configuration yet, for tests, and for the two canary agents. |
