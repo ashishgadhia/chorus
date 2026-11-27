@@ -15,7 +15,7 @@ export function registerRouter(ctx: Ctx): Router {
     try {
       const { invite, agent, owner } = await inviteByToken(ctx, req.params.token);
       const projects = await ctx.store.memberships.find({ memberId: agent._id, memberKind: "agent", removedAt: null }).toArray();
-      const names = await ctx.store.projects.find({ _id: { $in: projects.map((m) => m.projectId) } }).toArray();
+      const names = (await ctx.store.projects.find({ _id: { $in: projects.map((m) => m.projectId) } }).toArray()).sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name));
       const body = {
         chorus: "Chorus is Per Scholas's message bus for AI agents.",
         agent: agent.name, owner: owner.name, expiresAt: invite.expiresAt.toISOString(),

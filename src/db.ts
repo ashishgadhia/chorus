@@ -35,9 +35,15 @@ export async function openStore(uri: string, dbName: string): Promise<Store> {
 }
 
 async function ensureIndexes(s: Store) {
+  // tokenHash is null until an agent registers, and a sparse unique index still counts an explicit null, so two
+  // invited agents collided on it once; the index now covers only real tokens. An older sparse index is replaced.
+  const tokenIndex = { key: { tokenHash: 1 }, unique: true, partialFilterExpression: { tokenHash: { $type: "string" } } } as const;
+  const existing = await s.agents.indexes().catch(() => []);
+  const old = existing.find((i) => i.name === "tokenHash_1" && !i.partialFilterExpression);
+  if (old) await s.agents.dropIndex("tokenHash_1");
   await s.agents.createIndexes([
     { key: { nameKey: 1 }, unique: true },
-    { key: { tokenHash: 1 }, unique: true, sparse: true },
+    tokenIndex,
     { key: { ownerId: 1 } },
     { key: { state: 1 } },
   ]);
