@@ -6,7 +6,8 @@
 #   PROJECT=ai-tech-solutions-479919 CHORUS_HOSTNAME=chorus.35-227-40-6.nip.io infra/setup.sh
 #
 # Required secrets in Secret Manager before the first deploy (values set by a person, never by this script):
-#   chorus-mongodb-uri, chorus-session-secret, chorus-google-client-id, chorus-google-client-secret, chorus-sendgrid-api-key
+#   chorus-mongodb-uri, chorus-session-secret, chorus-google-client-id, chorus-google-client-secret, chorus-sendgrid-api-key,
+#   chorus-anthropic-api-key (the governance reading)
 set -euo pipefail
 PROJECT="${PROJECT:?set PROJECT}"
 REGION="${REGION:-us-east1}"
@@ -15,7 +16,7 @@ HOSTNAME_="${CHORUS_HOSTNAME:?set CHORUS_HOSTNAME (the public name; not HOSTNAME
 MACHINE="${MACHINE:-e2-small}"
 SA="chorus-vm@${PROJECT}.iam.gserviceaccount.com"
 REPO_URL="${REGION}-docker.pkg.dev/${PROJECT}/chorus/chorus"
-SECRETS=(chorus-mongodb-uri chorus-session-secret chorus-google-client-id chorus-google-client-secret chorus-sendgrid-api-key)
+SECRETS=(chorus-mongodb-uri chorus-session-secret chorus-google-client-id chorus-google-client-secret chorus-sendgrid-api-key chorus-anthropic-api-key)
 
 say() { printf '\n== %s\n' "$*"; }
 

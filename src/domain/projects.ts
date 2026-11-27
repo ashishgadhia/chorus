@@ -1,13 +1,25 @@
-// Projects and membership: who hears what. Only the creator creates projects and adds or removes members.
+// Projects and membership: who hears what, and the policy that governs what the bus will carry for each project.
+// Only the creator creates projects, adds or removes members, and changes a policy.
 import type { Ctx } from "./context.js";
 import { newId, nameKey } from "./context.js";
-import { BENCH, CHORUS_SENDER, ChorusError, type MemberKind, type MemberRef, type ProjectDoc } from "./types.js";
+import { BENCH, CHORUS_SENDER, ChorusError, type Governance, type MemberKind, type MemberRef, type ProjectDoc } from "./types.js";
 import { systemNotice } from "./messages.js";
+import { defaultGovernance, applyGovernancePatch, type GovernancePatch } from "./governance.js";
 
 const PROJECT_NAME = /^[a-z][a-z0-9-]{1,39}$/;
 
 export async function projectByName(ctx: Ctx, name: string): Promise<ProjectDoc | null> {
   return ctx.store.projects.findOne({ nameKey: nameKey(name) });
+}
+
+/** A project's policy; a project created before governance existed reads as crawl until its policy is set. */
+export function governanceOf(p: ProjectDoc): Governance {
+  return p.governance ?? defaultGovernance(p.createdAt, "chorus");
+}
+
+export async function laneOf(ctx: Ctx, projectId: string, who: MemberRef): Promise<string> {
+  const m = await ctx.store.memberships.findOne({ projectId, memberId: who.id, memberKind: who.kind, removedAt: null });
+  return m?.lane ?? "";
 }
 
 export async function createProject(ctx: Ctx, by: MemberRef, input: { name: string; ownerEmail: string; builtIn?: boolean }): Promise<ProjectDoc> {
@@ -16,11 +28,22 @@ export async function createProject(ctx: Ctx, by: MemberRef, input: { name: stri
   if (await projectByName(ctx, name)) throw new ChorusError(409, `a project named ${name} exists`, "duplicate");
   const owner = await ctx.store.people.findOne({ email: input.ownerEmail.toLowerCase() });
   if (!owner) throw new ChorusError(404, `no person with email ${input.ownerEmail}`, "no_person");
-  const doc: ProjectDoc = { _id: newId("pr"), name, nameKey: name, ownerId: owner._id, builtIn: !!input.builtIn, createdAt: ctx.now() };
+  const now = ctx.now();
+  const doc: ProjectDoc = { _id: newId("pr"), name, nameKey: name, ownerId: owner._id, builtIn: !!input.builtIn, governance: defaultGovernance(now, by.id), createdAt: now };
   await ctx.store.projects.insertOne(doc);
   await addMember(ctx, by, doc, { kind: "person", id: owner._id, name: owner.name }, "");
-  if (!doc.builtIn) await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `Project ${name} was created by ${by.name}; its owner is ${owner.name}.`);
+  if (!doc.builtIn) await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `Project ${name} was created by ${by.name}; its owner is ${owner.name}; its policy starts at crawl.`);
   return doc;
+}
+
+/** Change a project's policy. A preset replaces the rules; explicit rules make it custom. Every change is a notice. */
+export async function updateGovernance(ctx: Ctx, by: MemberRef, project: ProjectDoc, patch: GovernancePatch): Promise<Governance> {
+  let next: Governance;
+  try { next = applyGovernancePatch(governanceOf(project), patch, ctx.now(), by.id); } catch (e) { throw new ChorusError(400, (e as Error).message, "bad_policy"); }
+  await ctx.store.projects.updateOne({ _id: project._id }, { $set: { governance: next } });
+  const what = [patch.preset ? `preset ${patch.preset}` : null, patch.rules ? "rules" : null, patch.catalog ? "catalog" : null, patch.note !== undefined ? "classifier note" : null, patch.classifier ? `classifier ${patch.classifier}` : null].filter(Boolean).join(", ");
+  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} changed ${project.name}'s policy: ${what || "no change"}. It now reads ${next.preset}.`, { priority: "today" });
+  return next;
 }
 
 export async function activeMembers(ctx: Ctx, projectId: string): Promise<MemberRef[]> {
@@ -84,8 +107,11 @@ export async function listProjects(ctx: Ctx) {
     const agents = await ctx.store.agents.find({ _id: { $in: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId) } }).toArray();
     const people = await ctx.store.people.find({ _id: { $in: ms.filter((m) => m.memberKind === "person").map((m) => m.memberId) } }).toArray();
     const owner = await ctx.store.people.findOne({ _id: p.ownerId });
-    const open = await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { doneAt: null } } });
-    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, open,
+    const open = await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { doneAt: null, held: { $ne: true } } } });
+    const held = await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } });
+    const g = governanceOf(p);
+    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, open, held,
+      governance: { preset: g.preset, catalog: g.catalog, rules: g.rules, note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: g.updatedBy },
       agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "" })),
       people: people.map((h) => ({ id: h._id, name: h.name, email: h.email, admin: h.admin })) });
   }

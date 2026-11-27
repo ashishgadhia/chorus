@@ -18,6 +18,9 @@ const Env = z.object({
   ALLOWED_DOMAIN: z.string().optional(),            // defaults to the creator's domain
   CREATOR_EMAIL: z.string().email(),                // the one person who creates agents and issues invites
   ADMIN_EMAILS: z.string().default(""),             // the admins beside the creator, comma-separated
+  ANTHROPIC_API_KEY: z.string().optional(),
+  CLASSIFIER: z.enum(["model", "declared", "off"]).default("model"),   // off: no governance reading (tests)
+  CLASSIFIER_MODEL: z.string().default("claude-opus-5-5"),
   LOG_LEVEL: z.string().default("info"),
   GCP_PROJECT: z.string().optional(),
 });

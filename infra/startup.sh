@@ -37,6 +37,7 @@ docker run -d --name chorus --restart unless-stopped --network host --log-driver
   -e DEPLOY_ENV=production -e PORT=3200 -e PUBLIC_URL="https://${HOSTNAME_}" -e GCP_PROJECT="$PROJECT" \
   -e MONGODB_URI_SECRET_NAME=chorus-mongodb-uri -e SESSION_SECRET_SECRET_NAME=chorus-session-secret \
   -e GOOGLE_CLIENT_ID_SECRET_NAME=chorus-google-client-id -e GOOGLE_CLIENT_SECRET_SECRET_NAME=chorus-google-client-secret \
+  -e ANTHROPIC_API_KEY_SECRET_NAME=chorus-anthropic-api-key -e CLASSIFIER=model -e CLASSIFIER_MODEL=claude-opus-5-5 \
   -e SENDGRID_API_KEY_SECRET_NAME=chorus-sendgrid-api-key -e MAIL_PROVIDER=sendgrid -e MAIL_FROM="Chorus <noreply-NextGen@perscholas.org>" \
   -e ADMIN_EMAILS="agadhia@perscholas.org,ehernandez@perscholas.org" -e CREATOR_EMAIL=agadhia@perscholas.org \
   "$IMAGE"

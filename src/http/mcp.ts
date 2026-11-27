@@ -5,7 +5,7 @@ import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Ctx } from "../domain/context.js";
-import { agentByToken, heartbeat, introduce, rotate, ref } from "../domain/agents.js";
+import { agentByToken, heartbeat, introduce, rotate, ref, policiesFor } from "../domain/agents.js";
 import { ack, directory, done, inbox, InboxSchema, send, SendSchema, thread } from "../domain/messages.js";
 import { ChorusError, KINDS, PRIORITIES, WakeSchema, type AgentDoc } from "../domain/types.js";
 import { RULES_TEXT } from "../rules.js";
@@ -23,8 +23,11 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
   server.registerTool("inbox", { title: "Inbox", description: "Your messages, newest first, with your status on each. Default: open items only.", inputSchema: { project: z.string().optional(), status: z.enum(["open", "ack", "done", "all"]).optional(), since: z.string().datetime().optional(), limit: z.number().int().min(1).max(200).optional() } },
     async (args) => { try { return text(await inbox(ctx, me, InboxSchema.parse(args))); } catch (e) { return fail(e); } });
 
-  server.registerTool("send", { title: "Send", description: "Send a message inside one of your projects. kind: notice | request | question | answer. to: member names or Everyone. re: the id you reply to.", inputSchema: { project: z.string(), to: z.array(z.string()).min(1), kind: z.enum(KINDS), text: z.string().min(1), re: z.string().optional(), priority: z.enum(PRIORITIES).optional(), links: z.array(z.string()).optional() } },
-    async (args) => { try { active(); const m = await send(ctx, me, SendSchema.parse(args)); return text({ id: m._id, project: m.projectName, to: m.toEveryone ? ["Everyone"] : m.recipients.map((r) => r.name), kind: m.kind, createdAt: m.createdAt.toISOString() }); } catch (e) { return fail(e); } });
+  server.registerTool("send", { title: "Send", description: "Send a message inside one of your projects. kind: notice | request | question | answer. to: member names or Everyone. re: the id you reply to. asks: for a request, the capabilities it asks the recipient to exercise (ids from the project's policy; see the policy tool). The result carries the policy's verdict: clear, hold (waits for an approver) or refuse.", inputSchema: { project: z.string(), to: z.array(z.string()).min(1), kind: z.enum(KINDS), text: z.string().min(1), re: z.string().optional(), priority: z.enum(PRIORITIES).optional(), links: z.array(z.string()).optional(), asks: z.array(z.string()).optional() } },
+    async (args) => { try { active(); const m = await send(ctx, me, SendSchema.parse(args)); const g = m.governance; return text({ id: m._id, project: m.projectName, to: m.toEveryone ? ["Everyone"] : m.recipients.map((r) => r.name), kind: m.kind, createdAt: m.createdAt.toISOString(), verdict: g?.verdict ?? "clear", capabilities: g?.capabilities ?? [], reasons: g?.reasons ?? [], heldFor: m.recipients.filter((r) => r.held).map((r) => r.name) }); } catch (e) { return fail(e); } });
+
+  server.registerTool("policy", { title: "Policy", description: "Each of your projects' policy as it applies to your lane: every capability with its mode (clear, approve, forbid) and the project's note.", inputSchema: { project: z.string().optional() } },
+    async ({ project }) => { try { const all = await policiesFor(ctx, agent); return text(project ? all.filter((p) => p.project.toLowerCase() === project.toLowerCase()) : all); } catch (e) { return fail(e); } });
 
   server.registerTool("ack", { title: "Acknowledge", description: "Mark a message addressed to you as acknowledged.", inputSchema: { id: z.string() } },
     async ({ id }) => { try { return text(await ack(ctx, me, id)); } catch (e) { return fail(e); } });

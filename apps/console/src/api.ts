@@ -33,8 +33,10 @@ export interface Me { id: string; name: string; email: string; admin: boolean; c
 export interface MessageView {
   id: string; seq?: number; project: string; from: string; fromKind: "agent" | "person"; to: string[]; kind: string; re: string | null; priority: string; text: string; links: string[]; createdAt: string; system: boolean;
   status: string; resolution: string | null; nudges: number;
-  recipients?: Array<{ name: string; kind: string; deliveredAt: string | null; ackedAt: string | null; doneAt: string | null; resolution: string | null; nudges: number; escalatedAt: string | null }>;
+  recipients?: Array<{ name: string; kind?: string; status?: string; deliveredAt?: string | null; ackedAt?: string | null; doneAt?: string | null; resolution: string | null; nudges: number; escalatedAt?: string | null; escalated?: boolean; approvedBy?: string | null; deniedBy?: string | null }>;
   waiting?: Array<{ name: string; kind: string; escalatedAt: string; nudges: number }>;
+  governance?: { verdict: "clear" | "hold" | "refuse"; capabilities: string[]; declared: string[]; classified: string[]; confidence: number | null; rationale: string | null; classifier: string; reasons: string[]; review: boolean } | null;
+  asks?: string[];
 }
 export interface AgentView {
   id: string; name: string; state: string; owner: { id: string; name: string; email: string } | null; introduction: { model: string; runtime: string; capabilities: string[]; wake: { kind: string; address?: string }; about?: string } | null;

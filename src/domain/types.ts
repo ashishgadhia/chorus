@@ -51,12 +51,40 @@ export interface PersonDoc {
   createdAt: Date;
 }
 
+/** Governance: what the bus will carry for a project. The policy supersedes any agent; an agent can only be narrower. */
+export type RuleMode = "clear" | "approve" | "forbid";
+export interface CapabilityDef { id: string; name: string; description: string }
+export interface Rule { capability: string; mode: RuleMode; lanes?: string[]; approvers?: string[] }
+export type Preset = "crawl" | "walk" | "run" | "custom";
+export interface Governance {
+  preset: Preset;
+  catalog: CapabilityDef[];
+  rules: Rule[];
+  note: string;                 // plain words for the classifier ("cutting an RC here means a production deploy")
+  classifier: "model" | "declared";
+  updatedAt: Date;
+  updatedBy: string;
+}
+export type Verdict = "clear" | "hold" | "refuse";
+export interface GovernanceRecord {
+  capabilities: string[];       // the union the verdict was computed on
+  declared: string[];           // what the sender said it asks for
+  classified: string[];         // what the classifier read
+  confidence: number | null;
+  rationale: string | null;
+  classifier: "model" | "declared" | "none" | "unavailable";
+  verdict: Verdict;
+  reasons: string[];            // "deploy.prod: approve (Trace's owner)"
+  review: boolean;              // the two readings disagreed, or the classifier was unsure or unavailable
+}
+
 export interface ProjectDoc {
   _id: string;                  // pr_<hex>
   name: string;                 // unique, short (mobilityos)
   nameKey: string;
   ownerId: string;              // a person
   builtIn: boolean;             // bench
+  governance: Governance;
   createdAt: Date;
 }
 
@@ -83,6 +111,14 @@ export interface InviteDoc {
 }
 
 export interface Recipient extends MemberRef {
+  held: boolean;                // waiting for an approver; never delivered while true
+  approvers: string[];          // person ids who may approve this recipient's hold
+  approvedBy: string | null;
+  approvedAt: Date | null;
+  deniedBy: string | null;
+  deniedAt: Date | null;
+  denyReason: string | null;
+  refused: boolean;             // the policy forbids it; never delivered
   deliveredAt: Date | null;
   ackedAt: Date | null;
   doneAt: Date | null;
@@ -106,6 +142,8 @@ export interface MessageDoc {
   priority: Priority;
   text: string;
   links: string[];
+  asks: string[];               // capabilities the sender declared
+  governance: GovernanceRecord | null;
   createdAt: Date;
   system: boolean;              // written by Chorus or Conductor, not by a member
 }

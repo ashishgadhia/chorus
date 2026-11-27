@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import type { Store } from "../db.js";
 import type { Config } from "../config.js";
 import type { Mailer } from "../mail/mailer.js";
+import type { Classifier } from "../classifier.js";
 import { randomBytes, createHash } from "node:crypto";
 
 export interface Ctx {
@@ -11,6 +12,7 @@ export interface Ctx {
   mail: Mailer;
   log: Logger;
   now: () => Date;
+  classify: Classifier | null;   // null: declared capabilities only
 }
 
 export const newId = (prefix: string) => `${prefix}_${randomBytes(6).toString("hex")}`;

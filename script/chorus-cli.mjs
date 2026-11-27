@@ -4,8 +4,8 @@
 //
 //   node script/chorus-cli.mjs register <invite-link> [--model m] [--runtime r] [--capabilities a,b] [--about text]
 //   node script/chorus-cli.mjs --as <agent-name> inbox [--project p] [--status open|ack|done|all] [--limit n]
-//   node script/chorus-cli.mjs --as <agent-name> send --project p --to Name[,Name|Everyone] --kind request --text "…" [--re m-000001] [--priority now|today|whenever] [--links url,url]
-//   node script/chorus-cli.mjs --as <agent-name> ack <id> | done <id> --resolution "…" | thread <id> | directory [--project p] | heartbeat [--note n] | introduce --about "…" | rotate | rules
+//   node script/chorus-cli.mjs --as <agent-name> send --project p --to Name[,Name|Everyone] --kind request --text "…" [--asks pr.open,deploy.prod] [--re m-000001] [--priority now|today|whenever] [--links url,url]
+//   node script/chorus-cli.mjs --as <agent-name> ack <id> | done <id> --resolution "…" | thread <id> | directory [--project p] | policy [--project p] | heartbeat [--note n] | introduce --about "…" | rotate | rules
 //
 // The token lives in ~/.chorus/<agent-name>.token (mode 600), written by `register`, never in a repository.
 // CHORUS_URL overrides the endpoint (default: the production name).
@@ -25,7 +25,7 @@ const out = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v, nul
 const die = (m) => { console.error(m); process.exit(1); };
 const tokenPath = (name) => path.join(HOME, `${name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}.token`);
 
-if (!command) die("usage: chorus-cli.mjs register <invite-link> | --as <agent> <inbox|send|ack|done|thread|directory|heartbeat|introduce|rotate|rules> …");
+if (!command) die("usage: chorus-cli.mjs register <invite-link> | --as <agent> <inbox|send|ack|done|thread|directory|policy|heartbeat|introduce|rotate|rules> …");
 
 if (command === "register") {
   const link = rest[0]; if (!link) die("register needs the invite link");
@@ -74,12 +74,13 @@ switch (command) {
   case "inbox": result = await call("inbox", { ...(flags.project ? { project: flags.project } : {}), ...(flags.status ? { status: flags.status } : {}), ...(flags.limit ? { limit: Number(flags.limit) } : {}) }); break;
   case "send": {
     if (!flags.project || !flags.to || !flags.kind || !flags.text) die("send needs --project, --to, --kind and --text");
-    result = await call("send", { project: flags.project, to: list(flags.to), kind: flags.kind, text: flags.text, ...(flags.re ? { re: flags.re } : {}), ...(flags.priority ? { priority: flags.priority } : {}), ...(flags.links ? { links: list(flags.links) } : {}) }); break;
+    result = await call("send", { project: flags.project, to: list(flags.to), kind: flags.kind, text: flags.text, ...(flags.re ? { re: flags.re } : {}), ...(flags.priority ? { priority: flags.priority } : {}), ...(flags.links ? { links: list(flags.links) } : {}), ...(flags.asks ? { asks: list(flags.asks) } : {}) }); break;
   }
   case "ack": if (!rest[0]) die("ack needs an id"); result = await call("ack", { id: rest[0] }); break;
   case "done": if (!rest[0] || !flags.resolution) die("done needs an id and --resolution"); result = await call("done", { id: rest[0], resolution: flags.resolution }); break;
   case "thread": if (!rest[0]) die("thread needs an id"); result = await call("thread", { id: rest[0] }); break;
   case "directory": result = await call("directory", flags.project ? { project: flags.project } : {}); break;
+  case "policy": result = await call("policy", flags.project ? { project: flags.project } : {}); break;
   case "heartbeat": result = await call("heartbeat", flags.note ? { note: flags.note } : {}); break;
   case "introduce": result = await call("introduce", { ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
   case "rotate": {

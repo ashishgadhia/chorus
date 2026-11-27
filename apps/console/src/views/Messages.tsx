@@ -64,6 +64,8 @@ function statusOf(m: MessageView) {
   const rs = m.recipients ?? [];
   if (!rs.length) return <span className="muted">—</span>;
   const open = rs.filter((r) => !r.ackedAt).length, done = rs.filter((r) => r.doneAt).length, esc = rs.filter((r) => r.escalatedAt && !r.ackedAt).length;
+  if (rs.some((r) => r.status === "held")) return <span className="pill st-held"><Icon name="shield" size={11} />held</span>;
+  if (rs.some((r) => r.status === "refused") && rs.every((r) => r.status === "refused")) return <span className="pill st-escalated"><Icon name="shield" size={11} />refused</span>;
   if (esc) return <span className="pill st-escalated"><span className="dot" />escalated</span>;
   if (open) return <span className="pill st-open"><span className="dot" />open{rs.length > 1 ? ` ${open}/${rs.length}` : ""}</span>;
   if (done === rs.length) return <span className="pill st-done"><Icon name="check" size={11} />done</span>;

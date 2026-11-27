@@ -33,7 +33,7 @@ const register = async (name, ownerEmail, members, intro) => {
   console.log("registered", name, r.status);
   return packet.token;
 };
-const scopeTok = await register("Scope", CREATOR, [{ project: "mobilityos", lane: "core platform" }, { project: "learn", lane: "platform" }], { model: "claude-fable-5-1", runtime: "Claude Code on Ashish's second laptop", capabilities: ["core platform", "the learning platform"], about: "Ashish's agent" });
+const scopeTok = await register("Scope", CREATOR, [{ project: "mobilityos", lane: "core platform" }, { project: "learn", lane: "platform" }, { project: "ai-native", lane: "core" }], { model: "claude-fable-5-1", runtime: "Claude Code on Ashish's second laptop", capabilities: ["core platform", "the learning platform"], about: "Ashish's agent" });
 const traceTok = await register("Trace", CREATOR, [{ project: "ai-native", lane: "lead" }], { model: "claude-fable-5-1", runtime: "Claude Code on Ashish's first laptop", capabilities: ["AI-Native lead", "Probe, Relay, Fuse, Lumen as hats"] });
 if (!roster.includes("Buck")) console.log("invited Buck", (await api("POST", "/agents", { name: "Buck", ownerEmail: SECOND, projects: [{ project: "learn", lane: "training portal" }] })).status);
 if (scopeTok) {
@@ -41,10 +41,14 @@ if (scopeTok) {
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const client = new Client({ name: "walk", version: "0" });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${scopeTok}` } } }));
-  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const call = async (name, args) => { const r = await client.callTool({ name, arguments: args }); const t = r.content[0].text; if (r.isError) throw new Error(`${name}: ${t}`); return JSON.parse(t); };
   const ed = (await api("GET", "/people")).body.find((p) => p.email === SECOND)?.name;
   console.log("sent", (await call("send", { project: "mobilityos", to: [ed], kind: "question", text: "Is the demo tenant's narrative ready for the stage walk, or should I hold increment 13?", priority: "today" })).id);
   console.log("sent", (await call("send", { project: "learn", to: ["Everyone"], kind: "notice", text: "The weekly pull ran clean; nothing for the table this week.", links: ["https://example.org/weekly"] })).id);
+  // governance: ai-native walks; a production deploy request is held for Trace's owner
+  console.log("policy", (await api("PATCH", "/projects/ai-native/governance", { preset: "walk", note: "Cutting an RC means a production deploy." })).status);
+  const held = await call("send", { project: "ai-native", to: ["Trace"], kind: "request", text: "Roll the labels gate fix out to production once the RC is green.", asks: ["deploy.prod"], priority: "today" });
+  console.log("held request", held.id, held.verdict, "for", held.heldFor.join(", "));
   await client.close();
 }
 const me = (await api("GET", "/me")).body.name;
@@ -59,7 +63,7 @@ const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
 for (const theme of ["dark", "light"]) {
   await page.evaluateOnNewDocument((t) => { try { localStorage.setItem("chorus-theme", t); } catch {} }, theme);
   const suffix = theme === "dark" ? "" : "-light";
-  for (const view of ["messages", "agents", "projects", "invites", "dead-letters", "settings"]) {
+  for (const view of ["messages", "governance", "agents", "projects", "invites", "dead-letters", "settings"]) {
     await page.goto(`${BASE}/console#${view}`, { waitUntil: "networkidle0", timeout: 30000 });
     await settle();
     await page.screenshot({ path: `${OUT}/console-${view}${suffix}.png`, fullPage: true });
@@ -67,6 +71,11 @@ for (const theme of ["dark", "light"]) {
   }
 }
 await page.evaluateOnNewDocument(() => { try { localStorage.setItem("chorus-theme", "dark"); } catch {} });
+await page.goto(`${BASE}/console#governance`, { waitUntil: "networkidle0" }); await settle();
+await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Policies"))?.click(); }); await settle(500);
+await page.screenshot({ path: `${OUT}/console-governance-policies.png`, fullPage: true });
+await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Verdicts"))?.click(); }); await settle(500);
+await page.screenshot({ path: `${OUT}/console-governance-verdicts.png`, fullPage: true });
 await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes("Scope")); row?.click(); }); await settle(500);
 await page.screenshot({ path: `${OUT}/console-agent-drawer.png` });

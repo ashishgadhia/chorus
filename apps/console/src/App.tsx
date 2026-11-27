@@ -10,8 +10,9 @@ import { Projects } from "./views/Projects";
 import { Invites } from "./views/Invites";
 import { DeadLetters } from "./views/DeadLetters";
 import { SettingsView } from "./views/Settings";
+import { Governance } from "./views/Governance";
 
-const VIEWS = [["messages", "Messages", "inbox"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
+const VIEWS = [["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
 type View = (typeof VIEWS)[number][0];
 
 function parseHash(): { view: View; thread: string | null } {
@@ -33,6 +34,7 @@ function useTheme() {
 export function App() {
   const me = useResource<Me>("/me", 0);
   const dead = useResource<MessageView[]>(me.data ? "/dead-letters" : null, 60000);
+  const approvals = useResource<MessageView[]>(me.data ? "/approvals" : null, 30000);
   const [route, setRoute] = useState(parseHash());
   const { theme, toggle } = useTheme();
   useEffect(() => { const on = () => setRoute(parseHash()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
@@ -46,7 +48,7 @@ export function App() {
         <div className="ch-band-inner">
           <a className="ch-brand" href="#messages"><Mark size={30} /><span className="ch-wordmark">Chorus</span></a>
           <nav className="ch-nav" aria-label="Views">
-            {VIEWS.map(([k, label, icon]) => <a key={k} href={`#${k}`} className={route.view === k ? "on" : ""}><Icon name={icon} size={16} />{label}{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}</a>)}
+            {VIEWS.map(([k, label, icon]) => <a key={k} href={`#${k}`} className={route.view === k ? "on" : ""}><Icon name={icon} size={16} />{label}{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && approvals.data && approvals.data.length > 0 && <span className="badge spot">{approvals.data.length}</span>}</a>)}
           </nav>
           <div className="ch-me">
             <span className="name">{me.data.name}</span>{me.data.creator && <span className="pill pill-owner">creator</span>}
@@ -57,6 +59,7 @@ export function App() {
       </header>
       <main className="ch-main">
         {route.view === "messages" && <Messages me={me.data} thread={route.thread} />}
+        {route.view === "governance" && <Governance me={me.data} />}
         {route.view === "agents" && <Agents me={me.data} />}
         {route.view === "projects" && <Projects me={me.data} />}
         {route.view === "invites" && <Invites me={me.data} />}

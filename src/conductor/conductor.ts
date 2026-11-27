@@ -1,12 +1,13 @@
-// Conductor keeps time. A change stream wakes it on every arrival (deliver, push, email); a timer runs the rest
-// (nudge, escalate, digest, expire invites). It writes only notices, never edits a message, never calls a model.
-import { createHmac } from "node:crypto";
+// Conductor keeps time. A change stream wakes it on every arrival (deliver); a timer runs the rest (deliver what
+// waited, nudge, escalate, digest, expire invites). It writes only notices, never edits a message, and calls a
+// model only through the governance reading at send time, never to act.
 import type { ChangeStream } from "mongodb";
 import type { Ctx } from "../domain/context.js";
 import { CONDUCTOR_SENDER, BENCH, type Kind, type MessageDoc, type Priority } from "../domain/types.js";
 import { getSettings } from "../domain/settings.js";
 import { systemNotice } from "../domain/messages.js";
 import { expireInvites } from "../domain/agents.js";
+import { deliverRecipient } from "../domain/delivery.js";
 
 const NEEDS_ACK: Kind[] = ["directive", "request", "question"];
 const minutesAgo = (now: Date, min: number) => new Date(now.getTime() - min * 60000);
@@ -24,7 +25,7 @@ export class Conductor {
     if (this.opts.changeStream !== false) {
       try {
         this.stream = this.ctx.store.messages.watch([{ $match: { operationType: "insert" } }], { fullDocument: "updateLookup" });
-        this.stream.on("change", (ev) => { const doc = (ev as { fullDocument?: MessageDoc }).fullDocument; if (doc) this.onArrival(doc).catch((e) => this.ctx.log.error({ err: e?.message, id: doc._id }, "conductor arrival failed")); });
+        this.stream.on("change", (ev) => { const doc = (ev as { fullDocument?: MessageDoc }).fullDocument; if (doc) this.deliver(doc).catch((e) => this.ctx.log.error({ err: e?.message, id: doc._id }, "conductor arrival failed")); });
         this.stream.on("error", (e) => this.ctx.log.warn({ err: e?.message }, "change stream error; the timer still delivers"));
       } catch (e) {
         this.ctx.log.warn({ err: (e as Error)?.message }, "no change stream (standalone server?); delivery runs on the timer");
@@ -38,9 +39,12 @@ export class Conductor {
     if (this.stream) await this.stream.close().catch(() => {});
   }
 
-  /** On arrival: deliver to every recipient who can receive, push to wake addresses, email people who want it now. */
-  async onArrival(m: MessageDoc) {
-    await this.deliver(m);
+  /** Deliver to every recipient who can receive now: not held, not refused, not denied, agent active, bench not paused. */
+  async deliver(m: MessageDoc, benchPaused?: boolean): Promise<number> {
+    const paused = benchPaused ?? (await getSettings(this.ctx)).benchPaused;
+    let n = 0;
+    for (const r of m.recipients) if (await deliverRecipient(this.ctx, m, r, { benchPaused: paused })) n++;
+    return n;
   }
 
   /** One pass over everything that waits. Also what the timer runs. Returns counts for tests and logs. */
@@ -51,7 +55,7 @@ export class Conductor {
       const settings = await getSettings(this.ctx);
       const now = this.ctx.now();
       let delivered = 0;
-      const undelivered = await this.ctx.store.messages.find({ recipients: { $elemMatch: { deliveredAt: null } } }).sort({ seq: 1 }).limit(500).toArray();
+      const undelivered = await this.ctx.store.messages.find({ recipients: { $elemMatch: { deliveredAt: null, held: { $ne: true }, refused: { $ne: true }, deniedAt: null } } }).sort({ seq: 1 }).limit(500).toArray();
       for (const m of undelivered) delivered += await this.deliver(m, settings.benchPaused);
       let nudged = 0, escalated = 0;
       const waiting = await this.ctx.store.messages.find({ kind: { $in: NEEDS_ACK }, recipients: { $elemMatch: { ackedAt: null, deliveredAt: { $ne: null } } } }).sort({ seq: 1 }).limit(500).toArray();
@@ -77,44 +81,6 @@ export class Conductor {
       return { delivered, nudged, escalated, digests, expired };
     } finally {
       this.running = false;
-    }
-  }
-
-  private async deliver(m: MessageDoc, benchPaused?: boolean): Promise<number> {
-    const paused = benchPaused ?? (await getSettings(this.ctx)).benchPaused;
-    const now = this.ctx.now();
-    let n = 0;
-    for (const r of m.recipients) {
-      if (r.deliveredAt) continue;
-      if (r.kind === "agent") {
-        const agent = await this.ctx.store.agents.findOne({ _id: r.id });
-        if (!agent || agent.state !== "active" || paused) continue;
-        await this.ctx.store.messages.updateOne({ _id: m._id, "recipients.id": r.id }, { $set: { "recipients.$[x].deliveredAt": now } }, { arrayFilters: [{ "x.id": r.id, "x.kind": "agent" }] });
-        n++;
-        if (agent.introduction?.wake.kind === "push" && agent.pushSecret) await this.push(agent.introduction.wake.address, agent.pushSecret, m, agent.name);
-      } else {
-        await this.ctx.store.messages.updateOne({ _id: m._id, "recipients.id": r.id }, { $set: { "recipients.$[x].deliveredAt": now } }, { arrayFilters: [{ "x.id": r.id, "x.kind": "person" }] });
-        n++;
-        if (m.priority === "now" && !m.system) {
-          const person = await this.ctx.store.people.findOne({ _id: r.id });
-          if (person) {
-            await this.ctx.mail.send({ to: person.email, subject: `Chorus · ${m.projectName} · ${m.kind} from ${m.from.name}`, text: `${m.from.name} → ${person.name} in ${m.projectName} (${m.priority}):\n\n${m.text}\n\n${m.links.length ? m.links.join("\n") + "\n\n" : ""}Thread: ${this.ctx.config.PUBLIC_URL}/console#m=${m._id}` });
-            await this.ctx.store.messages.updateOne({ _id: m._id }, { $set: { "recipients.$[x].emailedAt": now } }, { arrayFilters: [{ "x.id": r.id, "x.kind": "person" }] });
-          }
-        }
-      }
-    }
-    return n;
-  }
-
-  private async push(address: string, secret: string, m: MessageDoc, agentName: string) {
-    const bodyText = JSON.stringify({ event: "message", id: m._id, project: m.projectName, kind: m.kind, from: m.from.name, priority: m.priority, createdAt: m.createdAt.toISOString() });
-    const sig = createHmac("sha256", secret).update(bodyText).digest("hex");
-    try {
-      const r = await fetch(address, { method: "POST", headers: { "content-type": "application/json", "x-chorus-signature": sig }, body: bodyText, signal: AbortSignal.timeout(8000) });
-      if (!r.ok) this.ctx.log.warn({ agent: agentName, status: r.status }, "push refused");
-    } catch (e) {
-      this.ctx.log.warn({ agent: agentName, err: (e as Error)?.message }, "push failed; the agent reads its inbox at session start");
     }
   }
 

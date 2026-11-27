@@ -11,6 +11,8 @@ import { getSettings } from "./domain/settings.js";
 import { BENCH, CHORUS_SENDER } from "./domain/types.js";
 import { buildApp } from "./http/app.js";
 import { Conductor } from "./conductor/conductor.js";
+import { anthropicClassifier, type Classifier } from "./classifier.js";
+import { defaultGovernance } from "./domain/governance.js";
 
 export interface Booted { ctx: Ctx; app: ReturnType<typeof buildApp>; conductor: Conductor; close: () => Promise<void> }
 
@@ -20,10 +22,16 @@ export async function boot(overrides: Partial<Config> & { env?: NodeJS.ProcessEn
   if (!config.MONGODB_URI) throw new Error("MONGODB_URI (or MONGODB_URI_SECRET_NAME) is required");
   const store: Store = await openStore(config.MONGODB_URI, config.MONGODB_DB);
   const mail: Mailer = config.MAIL_PROVIDER === "sendgrid" && config.SENDGRID_API_KEY ? sendgridMailer(log, config.SENDGRID_API_KEY, config.MAIL_FROM) : logMailer(log);
-  const ctx: Ctx = { store, config, mail, log, now: () => new Date() };
+  let classify: Classifier | null = null;
+  if (config.CLASSIFIER === "model") {
+    if (config.ANTHROPIC_API_KEY) classify = anthropicClassifier({ apiKey: config.ANTHROPIC_API_KEY, model: config.CLASSIFIER_MODEL });
+    else log.warn("CLASSIFIER is model but no ANTHROPIC_API_KEY (or _SECRET_NAME) is set; requests are read from their declared asks only");
+  }
+  const ctx: Ctx = { store, config, mail, log, now: () => new Date(), classify };
 
   await getSettings(ctx);
   await seedPeople(ctx);
+  for (const p of await store.projects.find({ governance: { $exists: false } }).toArray()) await store.projects.updateOne({ _id: p._id }, { $set: { governance: defaultGovernance(new Date(), "chorus") } });
   if (!(await projectByName(ctx, BENCH))) await createProject(ctx, CHORUS_SENDER, { name: BENCH, ownerEmail: config.CREATOR_EMAIL, builtIn: true });
   // every person is in bench
   const bench = (await projectByName(ctx, BENCH))!;

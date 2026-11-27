@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { Ctx } from "./context.js";
 import { newId, newToken, sha256, nameKey } from "./context.js";
 import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc } from "./types.js";
-import { projectByName, addMember, releaseOpenItems, projectsOf } from "./projects.js";
+import { projectByName, addMember, releaseOpenItems, projectsOf, governanceOf, laneOf } from "./projects.js";
+import { policyForLane } from "./governance.js";
 import { systemNotice, directory } from "./messages.js";
 import { getSettings } from "./settings.js";
 import { RULES_TEXT } from "../rules.js";
@@ -107,6 +108,7 @@ export interface WelcomePacket {
   envelope: Record<string, string>;
   rules: string;
   projects: Awaited<ReturnType<typeof directory>>;
+  policies: Array<{ project: string; lane: string } & ReturnType<typeof policyForLane>>;
   heartbeat: { everyMinutes: number; quietAfterMinutes: number };
 }
 
@@ -137,14 +139,26 @@ export async function welcomePacket(ctx: Ctx, agent: AgentDoc, token: string, pu
   const projects = await directory(ctx, me);
   return {
     you: { id: agent._id, name: agent.name, inbox: agent.name, owner: owner?.name ?? "", projects: projects.map((p) => ({ project: p.project, lane: p.myLane })) },
-    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
+    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
     token, pushSecret,
     rotate: "call the rotate tool; the old token stops working at once; store the new one where this one lives",
-    envelope: { project: "exactly one; you must be a member", to: "member names, or Everyone", kind: "notice | request | question | answer (a directive comes only from a person)", re: "the id this replies to", priority: "now | today | whenever", status: "open → ack → done (done carries a resolution)" },
+    envelope: { project: "exactly one; you must be a member", to: "member names, or Everyone", kind: "notice | request | question | answer (a directive comes only from a person)", re: "the id this replies to", priority: "now | today | whenever", asks: "the capabilities a request asks the recipient to exercise, from the project's catalog (see policies)", status: "open → ack → done (done carries a resolution); held and refused come from the project's policy" },
     rules: RULES_TEXT,
     projects,
+    policies: await policiesFor(ctx, agent),
     heartbeat: { everyMinutes: Math.max(5, Math.floor(settings.heartbeatMinutes / 4)), quietAfterMinutes: settings.heartbeatMinutes },
   };
+}
+
+/** Each project's policy as it applies to this agent's lane there. */
+export async function policiesFor(ctx: Ctx, agent: AgentDoc) {
+  const me = ref(agent);
+  const out = [];
+  for (const p of await projectsOf(ctx, me)) {
+    const lane = await laneOf(ctx, p._id, me);
+    out.push({ project: p.name, lane, ...policyForLane(governanceOf(p), lane) });
+  }
+  return out;
 }
 
 export async function agentByToken(ctx: Ctx, token: string): Promise<AgentDoc | null> {

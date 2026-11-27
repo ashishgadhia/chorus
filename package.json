@@ -18,6 +18,7 @@
     "check:console": "npm run check --workspace apps/console"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^4.22.3",
     "helmet": "^8.3.0",

@@ -30,7 +30,7 @@ export async function startHarness(opts: { tickMs?: number } = {}): Promise<Harn
   const uri = replset.getUri();
   const dbName = `chorus_test_${Math.random().toString(36).slice(2, 8)}`;
   const booted = await boot({
-    env: { DEPLOY_ENV: "test", MONGODB_URI: uri, MONGODB_DB: dbName, DEV_MINT_SECRET: MINT, CREATOR_EMAIL: CREATOR, ADMIN_EMAILS: `${CREATOR},${ADMIN2}`, SESSION_SECRET: "test-session-secret-0123456789", PUBLIC_URL: "http://127.0.0.1:0", MAIL_PROVIDER: "log" },
+    env: { DEPLOY_ENV: "test", MONGODB_URI: uri, MONGODB_DB: dbName, DEV_MINT_SECRET: MINT, CREATOR_EMAIL: CREATOR, ADMIN_EMAILS: `${CREATOR},${ADMIN2}`, SESSION_SECRET: "test-session-secret-0123456789", PUBLIC_URL: "http://127.0.0.1:0", MAIL_PROVIDER: "log", CLASSIFIER: "declared" },
     conductor: { tickMs: opts.tickMs ?? 3600000, changeStream: true },
   });
   const server = await new Promise<import("node:http").Server>((resolve) => { const s = booted.app.listen(0, "127.0.0.1", () => resolve(s)); });

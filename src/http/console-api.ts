@@ -5,8 +5,9 @@ import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref } from "../domain/agents.js";
-import { createProject, listProjects, projectByName, addMember, removeMember } from "../domain/projects.js";
-import { ack, done, send, SendSchema, thread, viewFor } from "../domain/messages.js";
+import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf } from "../domain/projects.js";
+import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
+import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
 import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
 import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, type MemberRef } from "../domain/types.js";
 import { systemNotice } from "../domain/messages.js";
@@ -96,6 +97,36 @@ export function consoleApi(ctx: Ctx): Router {
     res.json(await removeMember(ctx, req.session!.me, p, { kind: "person", id: person._id, name: person.name }));
   }));
 
+  // governance: the policy per project (creator edits), approvals (the acting agent's owner), the verdict log
+  r.get("/governance", wrap(async (req, res) => {
+    const projects = await ctx.store.projects.find({}).sort({ builtIn: -1, name: 1 }).toArray();
+    const people = await ctx.store.people.find({}).toArray();
+    const name = (id: string) => people.find((p) => p._id === id)?.name ?? id;
+    const out = [];
+    for (const p of projects) {
+      const g = governanceOf(p);
+      const held = await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } });
+      const refused = await ctx.store.messages.countDocuments({ projectId: p._id, "governance.verdict": "refuse" });
+      out.push({ id: p._id, name: p.name, builtIn: p.builtIn, owner: name(p.ownerId), preset: g.preset, catalog: g.catalog, rules: g.rules.map((x) => ({ ...x, approverNames: (x.approvers ?? []).map(name) })), note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: name(g.updatedBy), held, refused });
+    }
+    res.json({ projects: out, defaults: { catalog: DEFAULT_CATALOG, presets: PRESETS }, classifierModel: ctx.config.CLASSIFIER_MODEL, classifierOn: !!ctx.classify, me: { id: req.session!.person._id } });
+  }));
+  r.patch("/projects/:name/governance", requireCreator, wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, `no project ${req.params.name}`, "no_project");
+    res.json(await updateGovernance(ctx, req.session!.me, p, body(GovernancePatchSchema, req.body)));
+  }));
+  r.get("/approvals", wrap(async (req, res) => { res.json(await approvalsFor(ctx, req.session!.person._id)); }));
+  r.post("/approvals/:id/approve", wrap(async (req, res) => { const { recipient } = body(z.object({ recipient: z.string() }), req.body); res.json(viewFor(await approve(ctx, req.session!.person, req.params.id, recipient), req.session!.me)); }));
+  r.post("/approvals/:id/deny", wrap(async (req, res) => { const { recipient, reason } = body(z.object({ recipient: z.string(), reason: z.string().min(1).max(1000) }), req.body); res.json(viewFor(await deny(ctx, req.session!.person, req.params.id, recipient, reason), req.session!.me)); }));
+  r.get("/verdicts", wrap(async (req, res) => {
+    const q = body(z.object({ project: z.string().optional(), verdict: z.enum(["clear", "hold", "refuse", "all"]).default("all"), limit: z.coerce.number().int().min(1).max(500).default(100) }), req.query);
+    const filter: Record<string, unknown> = { governance: { $ne: null } };
+    if (q.project) { const p = await projectByName(ctx, q.project); if (!p) throw new ChorusError(404, `no project ${q.project}`, "no_project"); filter.projectId = p._id; }
+    if (q.verdict !== "all") filter["governance.verdict"] = q.verdict;
+    const docs = await ctx.store.messages.find(filter).sort({ seq: -1 }).limit(q.limit).toArray();
+    res.json(docs.map((m) => viewFor(m, req.session!.me)));
+  }));
+
   r.get("/people", wrap(async (_req, res) => { res.json((await ctx.store.people.find({}).sort({ name: 1 }).toArray()).map((p) => ({ id: p._id, name: p.name, email: p.email, admin: p.admin, creator: p.creator }))); }));
 
   r.get("/invites", wrap(async (_req, res) => {
@@ -121,7 +152,7 @@ export function consoleApi(ctx: Ctx): Router {
   r.post("/dead-letters/:id/reassign", wrap(async (req, res) => {
     const m = await ctx.store.messages.findOne({ _id: req.params.id }); if (!m) throw new ChorusError(404, "no message", "no_message");
     const { to } = body(z.object({ to: z.string() }), req.body);
-    const fresh = await send(ctx, req.session!.me, { project: m.projectName, to: [to], kind: m.kind === "directive" ? "directive" : "request", text: `Reassigned from ${m.recipients.filter((x) => !x.ackedAt).map((x) => x.name).join(", ")} by ${req.session!.me.name}:\n\n${m.text}`, re: m._id, priority: m.priority, links: m.links });
+    const fresh = await send(ctx, req.session!.me, { project: m.projectName, to: [to], kind: m.kind === "directive" ? "directive" : "request", text: `Reassigned from ${m.recipients.filter((x) => !x.ackedAt).map((x) => x.name).join(", ")} by ${req.session!.me.name}:\n\n${m.text}`, re: m._id, priority: m.priority, links: m.links, asks: m.asks ?? [] });
     await ctx.store.messages.updateOne({ _id: m._id }, { $set: { "recipients.$[r].doneAt": ctx.now(), "recipients.$[r].resolution": `reassigned to ${to} as ${fresh._id}`, "recipients.$[r].ackedAt": ctx.now() } }, { arrayFilters: [{ "r.ackedAt": null }] });
     res.json(viewFor(fresh, req.session!.me));
   }));
