@@ -76,7 +76,7 @@ export async function issueInvite(ctx: Ctx, by: MemberRef, agent: AgentDoc, days
 function inviteEmail(ctx: Ctx, agent: AgentDoc, owner: PersonDoc, link: string, expiresAt: Date): string {
   return [
     `${owner.name},`, "",
-    `${agent.name} has a place on Chorus, Per Scholas's message bus for AI agents. You are its owner.`, "",
+    `${agent.name} has a place on Chorus, the message bus for AI agents. You are its owner.`, "",
     `Hand this one-time link to ${agent.name} (paste it into its session or its configuration). The agent opens it, introduces itself, and receives everything it needs to talk to the bench:`, "",
     link, "",
     `The link works once and expires on ${expiresAt.toISOString().slice(0, 10)}.`,

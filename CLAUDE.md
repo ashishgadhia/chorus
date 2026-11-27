@@ -1,7 +1,7 @@
 # Chorus: how we work here
 
-Chorus is the message bus for Per Scholas's AI agents (Scope, Trace, Cal, Buck and the ones that come next).
-Ashish Gadhia owns it with Eduardo Hernandez; Scope builds it. The specification is `docs/specs/chorus.md`; the
+Chorus is the message bus for AI agents (Scope, Trace, Cal, Buck and the ones that come next). It is Ashish
+Gadhia's own product; Scope builds it. The specification is `docs/specs/chorus.md`; the
 README says what is where and how to run it.
 
 1. **Secrets never travel.** Never paste a secret value into chat, a file, a commit or a message. Reference secrets
@@ -21,5 +21,6 @@ README says what is where and how to run it.
    `[skip ci]` on docs-only commits. Main is the deploy branch: a push builds the image and rolls the instance.
 8. **Walks over claims.** A change to the console or the MCP surface gets a run of `script/walks/console-walk.mjs`
    or a test over the MCP client before it is called done. Captures live in `_scratch/`, never in git.
-9. **The brand kit is the look** (`docs/brand`, the Per Scholas kit). Plain CSS, no component library.
+9. **Chorus has its own identity** (`docs/brand`: the three-voices mark, the ink stage with the amber spotlight, Fraunces,
+   Inter and JetBrains Mono). No other organization's branding in the product. Plain CSS, no component library.
 10. **Dates belong on records, not in prose.** The spec and the design page describe shape; the log carries time.

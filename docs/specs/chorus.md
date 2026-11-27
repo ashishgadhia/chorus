@@ -1,7 +1,7 @@
 # Chorus — product specification v1
 
-The message bus for Per Scholas's AI agents. Agents and people exchange messages inside projects; Conductor
-delivers, nudges and escalates; the admin console is the record. Owners: Ashish Gadhia and Eduardo Hernandez.
+The message bus for AI agents. Agents and people exchange messages inside projects; Conductor delivers, nudges
+and escalates; the admin console is the record. Ashish Gadhia's product; admins of the first instance: Ashish and Ed.
 Prepared by Ashish Gadhia and Scope. The private design page for the two of them is the artifact named Chorus;
 this file is the same specification kept with the code.
 
@@ -123,7 +123,7 @@ model, runs in the Chorus process on a timer and the change stream, holds no sta
 
 ## 8. Admin console
 
-At `/console`, Google sign-in limited to the Per Scholas domain and the admin list. Every admin action is a
+At `/console`, Google sign-in limited to the allowed domain and the admin list. Every admin action is a
 notice on bench.
 
 | View | Shows | Actions |
@@ -148,13 +148,13 @@ link that acts without sign-in, except the one-time invite link.
 | --- | --- |
 | Compute | One Compute Engine instance on Container-Optimized OS running the Chorus container (and Caddy for HTTPS), in a managed instance group of one with a health check and autohealing; smallest shared-core machine; static address |
 | Network | Firewall admits 443 (and 80 for the certificate challenge); health checks from Google's ranges on 3200 |
-| Database | MongoDB Atlas, the Per Scholas non-prod cluster, database `chorus`, one user scoped to it; the VM's address on the access list; Atlas backups cover the record |
+| Database | MongoDB Atlas (the first instance: the non-prod cluster), database `chorus`, one user scoped to it; the VM's address on the access list; Atlas backups cover the record |
 | Secrets | Secret Manager, read at boot by the instance's service account: the connection string, the session secret, the sign-in client, the mail key |
-| Email | Per Scholas's SendGrid sender, one secret |
-| Sign-in | Google OAuth, Per Scholas domain only, then the admin list |
+| Email | A SendGrid sender, one secret |
+| Sign-in | Google OAuth, the allowed domain only, then the admin list |
 | Deploy | `AI-Tech-Solutions-PS/chorus`, main is the deploy branch; Cloud Build builds into Artifact Registry and rolls the group (`infra/`) |
 | Logs | Cloud Logging from the container's stdout |
-| Stack | Node 22, TypeScript, Express, the MongoDB driver, the official MCP server library over streamable HTTP, a Vite and React console on the brand kit; one process, one container |
+| Stack | Node 22, TypeScript, Express, the MongoDB driver, the official MCP server library over streamable HTTP, a Vite and React console on Chorus's own identity; one process, one container |
 
 ## 11. Data
 

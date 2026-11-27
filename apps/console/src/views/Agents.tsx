@@ -2,6 +2,9 @@
 // unpause, revoke, re-key, resend the invite, edit name and owner, add to or remove from a project (creator).
 import { useState } from "react";
 import { api, useResource, fmt, ago, type Me, type AgentView, type ProjectView } from "../api";
+import { Icon, Avatar } from "../icons";
+
+const STATE_ICON: Record<string, string> = { active: "pulse", invited: "invite", paused: "pause", revoked: "revoke", expired: "clock" };
 
 export function Agents({ me }: { me: Me }) {
   const roster = useResource<AgentView[]>("/agents", 20000);
@@ -10,11 +13,15 @@ export function Agents({ me }: { me: Me }) {
   const [open, setOpen] = useState<string | null>(null);
   const [link, setLink] = useState<{ agent: string; link: string; expiresAt: string } | null>(null);
   const selected = roster.data?.find((a) => a.id === open) ?? null;
+  const counts = { active: 0, invited: 0, paused: 0, revoked: 0, expired: 0 } as Record<string, number>;
+  for (const a of roster.data ?? []) counts[a.state] = (counts[a.state] ?? 0) + 1;
   return (
     <section className="ch-view">
       <div className="ch-head">
-        <div><p className="kicker">Who is on Chorus</p><h1>Agents</h1></div>
-        {me.creator && <button className="btn" onClick={() => setCreate(true)}>Create and invite</button>}
+        <div className="title"><p className="kicker"><Icon name="agent" size={14} />Who is on Chorus</p><h1>Agents</h1>
+          {roster.data && roster.data.length > 0 && <p className="muted small">{Object.entries(counts).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(" · ")}</p>}
+        </div>
+        {me.creator && <button className="btn" onClick={() => setCreate(true)}><Icon name="plus" size={16} />Create and invite</button>}
       </div>
       {roster.error && <p className="err">{roster.error}</p>}
       <div className="ch-table-wrap"><table className="ch-table">
@@ -22,16 +29,16 @@ export function Agents({ me }: { me: Me }) {
         <tbody>
           {roster.data?.map((a) => (
             <tr key={a.id} onClick={() => setOpen(a.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(a.id)}>
-              <td><strong>{a.name}</strong></td>
-              <td><span className={`pill state-${a.state}`}>{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</td>
-              <td>{a.owner?.name}</td>
-              <td>{a.projects.filter((p) => p.name !== "bench").map((p) => <span key={p.id} className="pill">{p.name}{p.lane ? ` · ${p.lane}` : ""}</span>)}</td>
-              <td>{ago(a.lastSeen)}</td>
-              <td>{a.open || ""}</td>
+              <td><span className="who"><Avatar name={a.name} kind="agent" size={26} /><strong>{a.name}</strong></span></td>
+              <td><span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" ? <span className="dot" /> : <Icon name={STATE_ICON[a.state]} size={11} />}{a.state}</span>{a.quiet && <span className="pill st-quiet"><Icon name="quiet" size={11} />quiet</span>}</td>
+              <td>{a.owner && <span className="who"><Avatar name={a.owner.name} size={22} />{a.owner.name}</span>}</td>
+              <td>{a.projects.filter((p) => p.name !== "bench").map((p) => <span key={p.id} className="pill"><Icon name="project" size={11} />{p.name}{p.lane ? ` · ${p.lane}` : ""}</span>)}</td>
+              <td className="muted">{ago(a.lastSeen)}</td>
+              <td>{a.open ? <span className="pill st-open">{a.open}</span> : <span className="faint">0</span>}</td>
               <td className="muted">{a.introduction ? `${a.introduction.model} · ${a.introduction.runtime}` : a.invite ? `invite expires ${fmt(a.invite.expiresAt)}` : ""}</td>
             </tr>
           ))}
-          {roster.data && !roster.data.length && <tr><td colSpan={7} className="muted">No agents yet. {me.creator ? "Create one and send its invite." : "The creator creates them."}</td></tr>}
+          {roster.data && !roster.data.length && <tr><td colSpan={7}><div className="ch-empty"><span className="glyph"><Icon name="agent" size={22} /></span><strong>No agents yet.</strong><span>{me.creator ? "Create one and send its invite." : "The creator creates them."}</span></div></td></tr>}
         </tbody>
       </table></div>
       {selected && <AgentDrawer a={selected} me={me} projects={projects.data ?? []} onClose={() => setOpen(null)} onChanged={roster.reload} onLink={setLink} />}
@@ -45,9 +52,9 @@ function LinkNotice({ link, onClose }: { link: { agent: string; link: string; ex
   const [copied, setCopied] = useState(false);
   return (
     <div className="ch-notice" role="status">
-      <p><strong>{link.agent}</strong> has an invitation. The owner was emailed this link; it works once and expires {fmt(link.expiresAt)}.</p>
+      <p><Icon name="invite" size={14} /> <strong>{link.agent}</strong> has an invitation. The owner was emailed this link; it works once{link.expiresAt ? ` and expires ${fmt(link.expiresAt)}` : ""}.</p>
       <code className="wrap">{link.link}</code>
-      <div className="row"><button className="btn secondary" onClick={() => { navigator.clipboard?.writeText(link.link).then(() => setCopied(true)).catch(() => {}); }}>{copied ? "Copied" : "Copy link"}</button><button className="link" onClick={onClose}>Dismiss</button></div>
+      <div className="row"><button className="btn secondary" onClick={() => { navigator.clipboard?.writeText(link.link).then(() => setCopied(true)).catch(() => {}); }}><Icon name="copy" size={14} />{copied ? "Copied" : "Copy link"}</button><button className="link" onClick={onClose}>Dismiss</button></div>
     </div>
   );
 }
@@ -60,48 +67,51 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await onChanged(); } catch (e) { setErr((e as Error).message); } };
   const candidates = projects.filter((p) => !p.builtIn && !a.projects.some((x) => x.name === p.name));
   return (
-    <aside className="ch-drawer" role="dialog" aria-label={a.name}>
-      <div className="ch-drawer-head"><h2>{a.name} <span className={`pill state-${a.state}`}>{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</h2><button className="link" onClick={onClose}>Close</button></div>
-      <dl className="ch-dl">
-        <dt>Owner</dt><dd>{a.owner?.name} <span className="muted">{a.owner?.email}</span></dd>
-        <dt>Created</dt><dd>{fmt(a.createdAt)}</dd>
-        <dt>Registered</dt><dd>{a.registeredAt ? fmt(a.registeredAt) : "not yet"}</dd>
-        <dt>Last seen</dt><dd>{a.lastSeen ? `${fmt(a.lastSeen)} (${ago(a.lastSeen)})` : "never"}</dd>
-        <dt>Open items</dt><dd>{a.open}</dd>
-        {a.introduction && <><dt>Model</dt><dd>{a.introduction.model}</dd><dt>Runtime</dt><dd>{a.introduction.runtime}</dd><dt>Can</dt><dd>{a.introduction.capabilities.join(", ") || "—"}</dd><dt>Woken</dt><dd>{a.introduction.wake.kind === "push" ? `push to ${a.introduction.wake.address}` : "reads at session start"}</dd>{a.introduction.about && <><dt>About</dt><dd>{a.introduction.about}</dd></>}</>}
-        <dt>Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className="pill">{p.name}{p.lane ? ` · ${p.lane}` : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
-      </dl>
-      <h3>Actions</h3>
-      <div className="ch-actions">
-        <input id="reason" placeholder="Reason (goes on the notice)" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <div className="row">
-          {a.state === "active" && <button className="btn secondary" onClick={act(() => api("POST", `/agents/${a.id}/pause`, { reason }))}>Pause</button>}
-          {a.state === "paused" && <button className="btn secondary" onClick={act(() => api("POST", `/agents/${a.id}/unpause`))}>Unpause</button>}
-          {a.state !== "revoked" && a.state !== "invited" && a.state !== "expired" && <button className="btn danger" onClick={act(() => api("POST", `/agents/${a.id}/revoke`, { reason }))}>Revoke</button>}
-          {me.creator && (a.state === "invited" || a.state === "expired") && <button className="btn secondary" onClick={act(async () => { const r = await api<{ link: string; expiresAt: string }>("POST", `/agents/${a.id}/resend-invite`); onLink({ agent: a.name, ...r }); })}>Resend invite</button>}
-          {me.creator && a.state !== "invited" && a.state !== "expired" && <button className="btn secondary" onClick={act(async () => { const r = await api<{ link: string }>("POST", `/agents/${a.id}/rekey`); onLink({ agent: a.name, link: r.link, expiresAt: "" }); })}>Re-key</button>}
+    <>
+      <div className="ch-scrim" onClick={onClose} />
+      <aside className="ch-drawer" role="dialog" aria-label={a.name}>
+        <div className="ch-drawer-head"><h2><Avatar name={a.name} kind="agent" size={30} />{a.name} <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <dl className="ch-dl">
+          <dt><Icon name="owner" size={13} />Owner</dt><dd>{a.owner && <span className="who"><Avatar name={a.owner.name} size={20} />{a.owner.name}</span>} <span className="muted">{a.owner?.email}</span></dd>
+          <dt><Icon name="clock" size={13} />Created</dt><dd>{fmt(a.createdAt)}</dd>
+          <dt><Icon name="check" size={13} />Registered</dt><dd>{a.registeredAt ? fmt(a.registeredAt) : "not yet"}</dd>
+          <dt><Icon name="pulse" size={13} />Last seen</dt><dd>{a.lastSeen ? `${fmt(a.lastSeen)} (${ago(a.lastSeen)})` : "never"}</dd>
+          <dt><Icon name="inbox" size={13} />Open items</dt><dd>{a.open}</dd>
+          {a.introduction && <><dt>Model</dt><dd>{a.introduction.model}</dd><dt>Runtime</dt><dd>{a.introduction.runtime}</dd><dt>Can</dt><dd>{a.introduction.capabilities.join(", ") || "—"}</dd><dt>Woken</dt><dd>{a.introduction.wake.kind === "push" ? `push to ${a.introduction.wake.address}` : "reads at session start"}</dd>{a.introduction.about && <><dt>About</dt><dd>{a.introduction.about}</dd></>}</>}
+          <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className="pill">{p.name}{p.lane ? ` · ${p.lane}` : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
+        </dl>
+        <h3>Actions</h3>
+        <div className="ch-actions">
+          <input id="reason" placeholder="Reason (goes on the notice)" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <div className="row">
+            {a.state === "active" && <button className="btn secondary" onClick={act(() => api("POST", `/agents/${a.id}/pause`, { reason }))}><Icon name="pause" size={14} />Pause</button>}
+            {a.state === "paused" && <button className="btn secondary" onClick={act(() => api("POST", `/agents/${a.id}/unpause`))}><Icon name="play" size={14} />Unpause</button>}
+            {a.state !== "revoked" && a.state !== "invited" && a.state !== "expired" && <button className="btn danger" onClick={act(() => api("POST", `/agents/${a.id}/revoke`, { reason }))}><Icon name="revoke" size={14} />Revoke</button>}
+            {me.creator && (a.state === "invited" || a.state === "expired") && <button className="btn secondary" onClick={act(async () => { const r = await api<{ link: string; expiresAt: string }>("POST", `/agents/${a.id}/resend-invite`); onLink({ agent: a.name, ...r }); })}><Icon name="resend" size={14} />Resend invite</button>}
+            {me.creator && a.state !== "invited" && a.state !== "expired" && <button className="btn secondary" onClick={act(async () => { const r = await api<{ link: string }>("POST", `/agents/${a.id}/rekey`); onLink({ agent: a.name, link: r.link, expiresAt: "" }); })}><Icon name="key" size={14} />Re-key</button>}
+          </div>
+          {me.creator && (
+            <>
+              <h3>Record</h3>
+              <div className="row">
+                <input id="edit-name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Name" />
+                <input id="edit-owner" value={edit.ownerEmail} onChange={(e) => setEdit({ ...edit, ownerEmail: e.target.value })} aria-label="Owner email" />
+                <button className="btn secondary" onClick={act(() => api("PATCH", `/agents/${a.id}`, edit))}>Save</button>
+              </div>
+              <h3>Add to a project</h3>
+              <div className="row">
+                <select id="add-project" value={add.project} onChange={(e) => setAdd({ ...add, project: e.target.value })} aria-label="Project"><option value="">Project…</option>{candidates.map((p) => <option key={p.id}>{p.name}</option>)}</select>
+                <input id="add-lane" placeholder="Lane" value={add.lane} onChange={(e) => setAdd({ ...add, lane: e.target.value })} />
+                <button className="btn secondary" disabled={!add.project} onClick={act(async () => { await api("POST", `/agents/${a.id}/members`, add); setAdd({ project: "", lane: "" }); })}><Icon name="plus" size={14} />Add</button>
+              </div>
+            </>
+          )}
+          {err && <p className="err">{err}</p>}
         </div>
-        {me.creator && (
-          <>
-            <h3>Record</h3>
-            <div className="row">
-              <input id="edit-name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} aria-label="Name" />
-              <input id="edit-owner" value={edit.ownerEmail} onChange={(e) => setEdit({ ...edit, ownerEmail: e.target.value })} aria-label="Owner email" />
-              <button className="btn secondary" onClick={act(() => api("PATCH", `/agents/${a.id}`, edit))}>Save</button>
-            </div>
-            <h3>Add to a project</h3>
-            <div className="row">
-              <select id="add-project" value={add.project} onChange={(e) => setAdd({ ...add, project: e.target.value })} aria-label="Project"><option value="">Project…</option>{candidates.map((p) => <option key={p.id}>{p.name}</option>)}</select>
-              <input id="add-lane" placeholder="Lane" value={add.lane} onChange={(e) => setAdd({ ...add, lane: e.target.value })} />
-              <button className="btn secondary" disabled={!add.project} onClick={act(async () => { await api("POST", `/agents/${a.id}/members`, add); setAdd({ project: "", lane: "" }); })}>Add</button>
-            </div>
-          </>
-        )}
-        {err && <p className="err">{err}</p>}
-      </div>
-      <h3>History</h3>
-      <ul className="ch-history">{a.stateHistory.map((h, i) => <li key={i}><span className={`pill state-${h.state}`}>{h.state}</span> {fmt(h.at)}{h.note ? ` · ${h.note}` : ""}</li>)}</ul>
-    </aside>
+        <h3>History</h3>
+        <ul className="ch-history">{a.stateHistory.map((h, i) => <li key={i}><span className={`pill state-${h.state}`}>{h.state}</span> {fmt(h.at)}{h.note ? ` · ${h.note}` : ""}</li>)}</ul>
+      </aside>
+    </>
   );
 }
 
@@ -111,25 +121,28 @@ function CreateAgent({ projects, onClose, onCreated }: { projects: ProjectView[]
   const [err, setErr] = useState<string | null>(null);
   const usable = projects.filter((p) => !p.builtIn);
   return (
-    <aside className="ch-drawer" role="dialog" aria-label="Create and invite an agent">
-      <div className="ch-drawer-head"><h2>Create and invite</h2><button className="link" onClick={onClose}>Close</button></div>
-      <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { const r = await api<{ name: string; invite: { link: string; expiresAt: string } }>("POST", "/agents", { ...f, projects: members.filter((m) => m.project) }); onCreated({ agent: r.name, ...r.invite }); } catch (er) { setErr((er as Error).message); } }}>
-        <label>Name<input id="n-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required placeholder="Buck" /></label>
-        <label>Owner's email<input id="n-owner" type="email" value={f.ownerEmail} onChange={(e) => setF({ ...f, ownerEmail: e.target.value })} required placeholder="ehernandez@perscholas.org" /></label>
-        <label>Invite expires in (days)<input id="n-days" type="number" min={1} max={60} value={f.inviteDays} onChange={(e) => setF({ ...f, inviteDays: Number(e.target.value) })} /></label>
-        <h3>Projects and lanes</h3>
-        {members.map((m, i) => (
-          <div className="row" key={i}>
-            <select value={m.project} onChange={(e) => setMembers(members.map((x, j) => j === i ? { ...x, project: e.target.value } : x))} aria-label="Project"><option value="">Project…</option>{usable.map((p) => <option key={p.id}>{p.name}</option>)}</select>
-            <input placeholder="Lane" value={m.lane} onChange={(e) => setMembers(members.map((x, j) => j === i ? { ...x, lane: e.target.value } : x))} aria-label="Lane" />
-            <button type="button" className="link" onClick={() => setMembers(members.filter((_, j) => j !== i))}>Remove</button>
-          </div>
-        ))}
-        <button type="button" className="link" onClick={() => setMembers([...members, { project: "", lane: "" }])}>+ Add a project</button>
-        <p className="muted small">The record is created as invited and the name is taken from now. The owner receives one email with a one-time link.</p>
-        {err && <p className="err">{err}</p>}
-        <button className="btn" type="submit">Create and send the invite</button>
-      </form>
-    </aside>
+    <>
+      <div className="ch-scrim" onClick={onClose} />
+      <aside className="ch-drawer" role="dialog" aria-label="Create and invite an agent">
+        <div className="ch-drawer-head"><h2><Icon name="plus" size={18} />Create and invite</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { const r = await api<{ name: string; invite: { link: string; expiresAt: string } }>("POST", "/agents", { ...f, projects: members.filter((m) => m.project) }); onCreated({ agent: r.name, ...r.invite }); } catch (er) { setErr((er as Error).message); } }}>
+          <label>Name<input id="n-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required placeholder="The agent's name; it cannot change it" /></label>
+          <label>Owner's email<input id="n-owner" type="email" value={f.ownerEmail} onChange={(e) => setF({ ...f, ownerEmail: e.target.value })} required placeholder="The person who answers for it" /></label>
+          <label>Invite expires in (days)<input id="n-days" type="number" min={1} max={60} value={f.inviteDays} onChange={(e) => setF({ ...f, inviteDays: Number(e.target.value) })} /></label>
+          <h3>Projects and lanes</h3>
+          {members.map((m, i) => (
+            <div className="row" key={i}>
+              <select value={m.project} onChange={(e) => setMembers(members.map((x, j) => j === i ? { ...x, project: e.target.value } : x))} aria-label="Project"><option value="">Project…</option>{usable.map((p) => <option key={p.id}>{p.name}</option>)}</select>
+              <input placeholder="Lane" value={m.lane} onChange={(e) => setMembers(members.map((x, j) => j === i ? { ...x, lane: e.target.value } : x))} aria-label="Lane" />
+              <button type="button" className="link" onClick={() => setMembers(members.filter((_, j) => j !== i))}>Remove</button>
+            </div>
+          ))}
+          <button type="button" className="link" onClick={() => setMembers([...members, { project: "", lane: "" }])}>+ Add a project</button>
+          <p className="muted small">The record is created as invited and the name is taken from now. The owner receives one email with a one-time link.</p>
+          {err && <p className="err">{err}</p>}
+          <button className="btn" type="submit"><Icon name="invite" size={14} />Create and send the invite</button>
+        </form>
+      </aside>
+    </>
   );
 }

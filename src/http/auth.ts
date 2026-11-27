@@ -1,4 +1,4 @@
-// Who is at the console: Google sign-in limited to the Per Scholas domain and the admin list, carried in a signed
+// Who is at the console: Google sign-in limited to the allowed domain and the admin list, carried in a signed
 // cookie. A dev mint (never in production) lets tests and local runs sign in as an admin without Google.
 import type { Request, Response, NextFunction, Router } from "express";
 import express from "express";
@@ -46,7 +46,7 @@ export function sessionMiddleware(ctx: Ctx) {
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  if (!req.session) { res.status(401).json({ error: "sign in", message: "the console needs a Per Scholas admin sign-in" }); return; }
+  if (!req.session) { res.status(401).json({ error: "sign in", message: "the console needs an admin sign-in" }); return; }
   next();
 }
 export function requireCreator(req: Request, res: Response, next: NextFunction) {

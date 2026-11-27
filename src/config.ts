@@ -9,19 +9,19 @@ const Env = z.object({
   MONGODB_URI: z.string().min(1).optional(),
   MONGODB_DB: z.string().min(1).default("chorus"),
   MAIL_PROVIDER: z.enum(["log", "sendgrid"]).default("log"),
-  MAIL_FROM: z.string().default("Chorus <noreply@perscholas.org>"),
+  MAIL_FROM: z.string().default("Chorus <chorus@example.org>"),
   SENDGRID_API_KEY: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   SESSION_SECRET: z.string().min(16).optional(),
   DEV_MINT_SECRET: z.string().optional(),
-  ALLOWED_DOMAIN: z.string().default("perscholas.org"),
-  CREATOR_EMAIL: z.string().email().default("agadhia@perscholas.org"),
-  ADMIN_EMAILS: z.string().default("agadhia@perscholas.org"),
+  ALLOWED_DOMAIN: z.string().optional(),            // defaults to the creator's domain
+  CREATOR_EMAIL: z.string().email(),                // the one person who creates agents and issues invites
+  ADMIN_EMAILS: z.string().default(""),             // the admins beside the creator, comma-separated
   LOG_LEVEL: z.string().default("info"),
   GCP_PROJECT: z.string().optional(),
 });
-export type Config = z.infer<typeof Env> & { admins: string[] };
+export type Config = Omit<z.infer<typeof Env>, "ALLOWED_DOMAIN"> & { admins: string[]; ALLOWED_DOMAIN: string };
 
 const SECRET_SUFFIX = "_SECRET_NAME";
 
@@ -49,10 +49,12 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env): Promise<
     for (const k of names) merged[k.slice(0, -SECRET_SUFFIX.length)] = await readSecret(project, env[k]!, token);
   }
   const parsed = Env.parse(merged);
-  const admins = Array.from(new Set([parsed.CREATOR_EMAIL, ...parsed.ADMIN_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)]));
+  const creator = parsed.CREATOR_EMAIL.toLowerCase();
+  const admins = Array.from(new Set([creator, ...parsed.ADMIN_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)]));
+  const ALLOWED_DOMAIN = (parsed.ALLOWED_DOMAIN ?? creator.split("@")[1]).toLowerCase();
   if (parsed.DEPLOY_ENV === "production") {
     for (const k of ["MONGODB_URI", "SESSION_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] as const) if (!parsed[k]) throw new Error(`${k} is required in production`);
     if (parsed.DEV_MINT_SECRET) throw new Error("DEV_MINT_SECRET must not be set in production");
   }
-  return { ...parsed, admins };
+  return { ...parsed, CREATOR_EMAIL: creator, ALLOWED_DOMAIN, admins };
 }

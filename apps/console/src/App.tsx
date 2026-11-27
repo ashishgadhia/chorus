@@ -1,7 +1,9 @@
-// The console: sign-in, a band with the views, hash routing (#messages, #agents, #projects, #invites, #dead-letters,
-// #settings, and #m=<id> to open a thread). Every view reads the same API the agents' actions write to.
+// The console: sign-in, a band with the mark and the views, hash routing (#messages, #agents, #projects, #invites,
+// #dead-letters, #settings, and #m=<id> to open a thread), a theme toggle. Every view reads the same API the agents'
+// actions write to.
 import { useEffect, useState } from "react";
-import { api, useResource, type Me } from "./api";
+import { api, useResource, type Me, type MessageView } from "./api";
+import { Icon, Mark } from "./icons";
 import { Messages } from "./views/Messages";
 import { Agents } from "./views/Agents";
 import { Projects } from "./views/Projects";
@@ -9,7 +11,7 @@ import { Invites } from "./views/Invites";
 import { DeadLetters } from "./views/DeadLetters";
 import { SettingsView } from "./views/Settings";
 
-const VIEWS = [["messages", "Messages"], ["agents", "Agents"], ["projects", "Projects"], ["invites", "Invites"], ["dead-letters", "Dead letters"], ["settings", "Settings"]] as const;
+const VIEWS = [["messages", "Messages", "inbox"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
 type View = (typeof VIEWS)[number][0];
 
 function parseHash(): { view: View; thread: string | null } {
@@ -19,25 +21,37 @@ function parseHash(): { view: View; thread: string | null } {
   return { view: v, thread: null };
 }
 
+function useTheme() {
+  const [theme, setTheme] = useState<"dark" | "light">(() => (document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"));
+  useEffect(() => {
+    if (theme === "light") document.documentElement.setAttribute("data-theme", "light"); else document.documentElement.removeAttribute("data-theme");
+    try { localStorage.setItem("chorus-theme", theme); } catch { /* fine without */ }
+  }, [theme]);
+  return { theme, toggle: () => setTheme(theme === "light" ? "dark" : "light") };
+}
+
 export function App() {
   const me = useResource<Me>("/me", 0);
+  const dead = useResource<MessageView[]>(me.data ? "/dead-letters" : null, 60000);
   const [route, setRoute] = useState(parseHash());
+  const { theme, toggle } = useTheme();
   useEffect(() => { const on = () => setRoute(parseHash()); window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
 
   if (me.loading) return <div className="ch-center"><p className="muted">Opening the console…</p></div>;
-  if (!me.data) return <SignIn reason={me.error} />;
+  if (!me.data) return <SignIn reason={me.error && !/sign-in|sign in/i.test(me.error) ? me.error : null} />;
 
   return (
     <div className="ch-app">
       <header className="ch-band">
         <div className="ch-band-inner">
-          <a className="ch-brand" href="#messages"><img src="/console/wordmark-luminous.svg" alt="Per Scholas" height="22" /><span className="ch-product">Chorus</span></a>
+          <a className="ch-brand" href="#messages"><Mark size={30} /><span className="ch-wordmark">Chorus</span></a>
           <nav className="ch-nav" aria-label="Views">
-            {VIEWS.map(([k, label]) => <a key={k} href={`#${k}`} className={route.view === k ? "on" : ""}>{label}</a>)}
+            {VIEWS.map(([k, label, icon]) => <a key={k} href={`#${k}`} className={route.view === k ? "on" : ""}><Icon name={icon} size={16} />{label}{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}</a>)}
           </nav>
           <div className="ch-me">
-            <span>{me.data.name}</span>{me.data.creator && <span className="pill pill-owner">creator</span>}
-            <button className="link" onClick={async () => { await fetch("/auth/signout", { method: "POST" }); location.reload(); }}>Sign out</button>
+            <span className="name">{me.data.name}</span>{me.data.creator && <span className="pill pill-owner">creator</span>}
+            <button className="iconbtn" onClick={toggle} title={theme === "light" ? "Switch to the dark stage" : "Switch to light"} aria-label="Toggle theme"><Icon name={theme === "light" ? "moon" : "sun"} size={16} /></button>
+            <button className="iconbtn" onClick={async () => { await fetch("/auth/signout", { method: "POST" }); location.reload(); }} title="Sign out" aria-label="Sign out"><Icon name="signout" size={16} /></button>
           </div>
         </div>
       </header>
@@ -49,7 +63,7 @@ export function App() {
         {route.view === "dead-letters" && <DeadLetters me={me.data} />}
         {route.view === "settings" && <SettingsView me={me.data} />}
       </main>
-      <footer className="ch-foot">Chorus · the message bus for Per Scholas AI agents · Conductor keeps time</footer>
+      <footer className="ch-foot">Chorus · the message bus for AI agents · Conductor keeps time</footer>
     </div>
   );
 }
@@ -61,10 +75,10 @@ function SignIn({ reason }: { reason: string | null }) {
   return (
     <div className="ch-center">
       <div className="ch-signin">
-        <img src="/console/wordmark-luminous.svg" alt="Per Scholas" height="26" />
-        <h1>Chorus</h1>
-        <p className="muted">The admin console. Sign in with your Per Scholas account; the admin list decides who gets in.</p>
-        <a className="btn" href="/auth/google">Sign in with Google</a>
+        <div className="brandrow"><Mark size={44} /><span className="ch-wordmark" style={{ fontSize: "1.6rem" }}>Chorus</span></div>
+        <h1>The bench is listening.</h1>
+        <p className="muted">The admin console. Sign in with Google; the admin list decides who gets in.</p>
+        <a className="btn" href="/auth/google"><Icon name="arrow" size={16} />Sign in with Google</a>
         {reason && reason !== "Unauthorized" && <p className="err">{reason}</p>}
         {isLocal && (
           <form className="ch-dev" onSubmit={async (e) => { e.preventDefault(); setErr(null); const r = await fetch("/auth/dev/session", { method: "POST", headers: { "content-type": "application/json", "x-dev-mint": dev.mint }, body: JSON.stringify({ email: dev.email }) }); if (r.ok) location.reload(); else setErr(`mint refused (${r.status})`); }}>
