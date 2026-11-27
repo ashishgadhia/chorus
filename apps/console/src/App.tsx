@@ -11,15 +11,22 @@ import { Invites } from "./views/Invites";
 import { DeadLetters } from "./views/DeadLetters";
 import { SettingsView } from "./views/Settings";
 import { Governance } from "./views/Governance";
+import { Dashboard } from "./views/Dashboard";
 
-const VIEWS = [["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
+const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
 type View = (typeof VIEWS)[number][0];
 
-function parseHash(): { view: View; thread: string | null } {
+type Filter = { project?: string; member?: string };
+function parseHash(): { view: View; thread: string | null; filter: Filter; key: string } {
   const h = location.hash.replace(/^#/, "");
-  if (h.startsWith("m=")) return { view: "messages", thread: h.slice(2) };
-  const v = VIEWS.find(([k]) => k === h)?.[0] ?? "messages";
-  return { view: v, thread: null };
+  if (h.startsWith("m=")) return { view: "messages", thread: h.slice(2), filter: {}, key: h };
+  if (h.startsWith("messages=")) { // a drill-down from the dashboard: messages=project:name or messages=member:name
+    const filter: Filter = {};
+    for (const part of h.slice(9).split(",")) { const [k, v] = part.split(":"); if ((k === "project" || k === "member") && v) filter[k] = decodeURIComponent(v); }
+    return { view: "messages", thread: null, filter, key: h };
+  }
+  const v = VIEWS.find(([k]) => k === h)?.[0] ?? "dashboard";
+  return { view: v, thread: null, filter: {}, key: h };
 }
 
 function useTheme() {
@@ -46,9 +53,9 @@ export function App() {
     <div className="ch-app">
       <header className="ch-band">
         <div className="ch-band-inner">
-          <a className="ch-brand" href="#messages"><Mark size={30} /><span className="ch-wordmark">Chorus</span></a>
+          <a className="ch-brand" href="#dashboard"><Mark size={30} /><span className="ch-wordmark">Chorus</span></a>
           <nav className="ch-nav" aria-label="Views">
-            {VIEWS.map(([k, label, icon]) => <a key={k} href={`#${k}`} className={route.view === k ? "on" : ""}><Icon name={icon} size={16} />{label}{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && approvals.data && approvals.data.length > 0 && <span className="badge spot">{approvals.data.length}</span>}</a>)}
+            {VIEWS.map(([k, label, icon]) => <a key={k} href={`#${k}`} className={route.view === k ? "on" : ""} title={label}><Icon name={icon} size={16} /><span className="label">{label}</span>{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && approvals.data && approvals.data.length > 0 && <span className="badge spot">{approvals.data.length}</span>}</a>)}
           </nav>
           <div className="ch-me">
             <span className="name">{me.data.name}</span>{me.data.creator && <span className="pill pill-owner">creator</span>}
@@ -58,7 +65,8 @@ export function App() {
         </div>
       </header>
       <main className="ch-main">
-        {route.view === "messages" && <Messages me={me.data} thread={route.thread} />}
+        {route.view === "dashboard" && <Dashboard me={me.data} />}
+        {route.view === "messages" && <Messages key={route.key} me={me.data} thread={route.thread} initial={route.filter} />}
         {route.view === "governance" && <Governance me={me.data} />}
         {route.view === "agents" && <Agents me={me.data} />}
         {route.view === "projects" && <Projects me={me.data} />}

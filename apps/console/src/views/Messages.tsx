@@ -8,8 +8,8 @@ const KINDS = ["directive", "notice", "request", "question", "answer"];
 const PRIORITIES = ["now", "today", "whenever"];
 const KIND_ICON: Record<string, string> = { directive: "owner", notice: "mail", request: "send", question: "thread", answer: "check" };
 
-export function Messages({ me, thread }: { me: Me; thread: string | null }) {
-  const [f, setF] = useState({ project: "", member: "", kind: "", status: "all", priority: "", from: "", to: "", q: "", system: "include" });
+export function Messages({ me, thread, initial }: { me: Me; thread: string | null; initial?: { project?: string; member?: string } }) {
+  const [f, setF] = useState({ project: initial?.project ?? "", member: initial?.member ?? "", kind: "", status: "all", priority: "", from: "", to: "", q: "", system: "include" });
   const qs = useMemo(() => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(f)) if (v) p.set(k, k === "from" || k === "to" ? new Date(v).toISOString() : v); p.set("limit", "200"); return p.toString(); }, [f]);
   const log = useResource<MessageView[]>(`/messages?${qs}`, 20000);
   const projects = useResource<ProjectView[]>("/projects", 0);

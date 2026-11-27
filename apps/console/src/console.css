@@ -22,11 +22,12 @@ code.wrap { display: block; word-break: break-all; background: var(--sunk); bord
 /* band */
 .ch-app { display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh; }
 .ch-band { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
-.ch-band-inner { max-width: 1280px; margin: 0 auto; padding: 0.55rem max(16px, env(safe-area-inset-right, 0px)) 0.55rem max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
+.ch-band-inner { max-width: 1280px; margin: 0 auto; padding: 0.55rem max(16px, env(safe-area-inset-right, 0px)) 0.55rem max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; }
+@media (max-width: 1100px) { .ch-nav a span.label { display: none; } }
 .ch-brand { display: flex; align-items: center; gap: 0.6rem; color: var(--fg); text-decoration: none !important; }
 .ch-wordmark { font-family: var(--font-display); font-weight: 600; font-size: 1.25rem; letter-spacing: -0.01em; font-variation-settings: "opsz" 48; }
 .ch-nav { display: flex; flex-wrap: wrap; gap: 0.15rem; }
-.ch-nav a { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); text-decoration: none !important; padding: 0.42rem 0.7rem; border-radius: 999px; font-weight: 500; font-size: 0.92rem; transition: background 120ms, color 120ms; }
+.ch-nav a { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); text-decoration: none !important; padding: 0.4rem 0.58rem; border-radius: 999px; font-weight: 500; font-size: 0.86rem; transition: background 120ms, color 120ms; }
 .ch-nav a:hover { color: var(--fg); background: var(--raised); }
 .ch-nav a.on { color: var(--fg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ch-nav a .badge { font-family: var(--font-mono); font-size: 0.7rem; background: var(--coral-soft); color: var(--coral); border-radius: 999px; padding: 0 0.4rem; }
@@ -94,6 +95,46 @@ button.x:hover { color: var(--danger); }
 .ch-details summary::before { content: "▸"; color: var(--faint); }
 .ch-details[open] summary::before { content: "▾"; }
 .ch-details > div { margin-top: 0.5rem; }
+
+/* dashboard */
+.ch-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.9rem; }
+.ch-tile { display: grid; gap: 0.3rem; align-content: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; color: var(--fg); text-decoration: none !important; min-width: 0; transition: border-color 120ms; position: relative; }
+.ch-tile:hover { border-color: var(--line-strong); }
+.ch-tile .label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.ch-tile .value { font-family: var(--font-display); font-size: 2.2rem; line-height: 1; font-variation-settings: "opsz" 72; font-variant-numeric: tabular-nums; }
+.ch-tile .sub { font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.ch-tile.attention { border-color: var(--spot); box-shadow: 0 0 0 3px var(--spot-soft); }
+.ch-tile.danger { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.ch-tile .spark { position: absolute; right: 1rem; top: 1rem; opacity: 0.9; }
+.light { display: inline-block; width: 9px; height: 9px; border-radius: 999px; background: var(--faint); flex: 0 0 auto; }
+.light.green { background: var(--signal); box-shadow: 0 0 0 3px var(--signal-soft); }
+.light.yellow { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.light.red { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+.light.grey { background: var(--faint); }
+.ch-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; display: grid; gap: 0.8rem; min-width: 0; }
+.ch-panel > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1rem; }
+.ch-panel > header h2 { display: inline-flex; align-items: center; gap: 0.5rem; }
+.ch-two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1rem; }
+.ch-topology { overflow-x: auto; }
+.ch-topology svg { width: 100%; min-width: 640px; height: auto; display: block; font-family: var(--font-ui); }
+.ch-topology .node rect { fill: var(--raised); stroke: var(--line-strong); stroke-width: 1; transition: stroke 120ms; }
+.ch-topology .node.root rect { fill: var(--spot-soft); stroke: var(--spot); }
+.ch-topology .node.root .title { fill: var(--spot); font-family: var(--font-display); font-size: 16px; font-weight: 600; }
+.ch-topology a:hover .node rect { stroke: var(--spot); }
+.ch-topology .node .title { fill: var(--fg); font-size: 13px; font-weight: 600; }
+.ch-topology .node .sub { fill: var(--muted); font-size: 11px; }
+.ch-topology circle.light { stroke: none; }
+.ch-topology circle.light.green { fill: var(--signal); }
+.ch-topology circle.light.yellow { fill: var(--warn); }
+.ch-topology circle.light.red { fill: var(--danger); }
+.ch-topology circle.light.grey { fill: var(--faint); }
+.chart { width: 100%; height: auto; display: block; }
+.chart .axis { fill: var(--faint); font-size: 10px; font-family: var(--font-mono); }
+.legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; font-size: 0.8rem; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 0.35rem; vertical-align: -1px; }
+.ch-members .bar { flex: 1 1 4rem; height: 6px; background: var(--raised); border-radius: 999px; overflow: hidden; min-width: 3rem; }
+.ch-members .bar i { display: block; height: 100%; background: var(--spot); border-radius: 999px; }
+@media (max-width: 900px) { .ch-two { grid-template-columns: 1fr; } }
 
 /* avatars */
 .ch-avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-weight: 600; letter-spacing: 0.02em; background: hsl(var(--hue) 55% 30% / 0.55); color: hsl(var(--hue) 85% 85%); box-shadow: inset 0 0 0 1px hsl(var(--hue) 60% 60% / 0.35); flex: 0 0 auto; }

@@ -25,7 +25,7 @@ gcloud compute instance-templates create "$NEW" --project "$PROJECT" --region "$
   --machine-type "${MACHINE:-e2-small}" --image-family cos-stable --image-project cos-cloud --boot-disk-size 20GB \
   --service-account "$SA" --scopes cloud-platform --tags chorus --address "$IP" \
   --metadata-from-file startup-script=infra/startup.sh \
-  --metadata "chorus-image=${REPO_URL}:${TAG},chorus-hostname=${HOSTNAME_},chorus-project=${PROJECT}"
+  --metadata "chorus-image=${REPO_URL}:${TAG},chorus-hostname=${HOSTNAME_},chorus-project=${PROJECT},chorus-tls-domain=${CHORUS_TLS_DOMAIN:-perscholas.org}"
 
 echo "== rolling the group"
 gcloud compute instance-groups managed rolling-action start-update chorus --zone "$ZONE" --project "$PROJECT" --version "template=$NEW" --max-unavailable 1 --max-surge 0 --replacement-method recreate

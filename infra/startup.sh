@@ -15,12 +15,24 @@ for port in 80 443 3200; do iptables -w -C INPUT -p tcp --dport "$port" -j ACCEP
 
 mkdir -p /var/chorus/caddy /var/chorus/docker
 export DOCKER_CONFIG=/var/chorus/docker   # /root is read-only on COS; the login must land on the stateful partition
+TLS_CONTACT="chorus-tls@$(md chorus-tls-domain || echo example.org)"   # the ACME contact; with one, Caddy falls back to ZeroSSL when Let's Encrypt rate-limits
+TLS_BUCKET="chorus-tls-${PROJECT}"                                       # the certificate store survives a recreated instance (a fresh disk per roll)
 cat > /var/chorus/Caddyfile <<EOF
+{
+  email ${TLS_CONTACT}
+}
 ${HOSTNAME_} {
   reverse_proxy 127.0.0.1:3200
   encode gzip
 }
 EOF
+
+# the certificate store: restore it from the bucket when a copy exists, and keep that copy fresh every ten minutes
+gcs_token() { curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | sed -E 's/.*"access_token" *: *"([^"]+)".*/\1/'; }
+if curl -sf -H "Authorization: Bearer $(gcs_token)" "https://storage.googleapis.com/storage/v1/b/${TLS_BUCKET}/o/caddy-data.tgz?alt=media" -o /var/chorus/caddy-data.tgz; then
+  tar -xzf /var/chorus/caddy-data.tgz -C /var/chorus/caddy && echo "certificate store restored from gs://${TLS_BUCKET}"
+fi
+( while true; do sleep 600; tar -czf /var/chorus/caddy-data.new -C /var/chorus/caddy . 2>/dev/null || continue; if ! cmp -s /var/chorus/caddy-data.new /var/chorus/caddy-data.tgz 2>/dev/null; then curl -sf -X POST -H "Authorization: Bearer $(gcs_token)" -H "Content-Type: application/gzip" --data-binary @/var/chorus/caddy-data.new "https://storage.googleapis.com/upload/storage/v1/b/${TLS_BUCKET}/o?uploadType=media&name=caddy-data.tgz" -o /dev/null && mv /var/chorus/caddy-data.new /var/chorus/caddy-data.tgz; fi; done ) >/dev/null 2>&1 &
 
 # docker auth for Artifact Registry with the instance's service account: the credential helper COS ships with,
 # with a plain token login as the fallback (no python on COS, so the token is cut out of the JSON with sed)

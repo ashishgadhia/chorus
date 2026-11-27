@@ -44,6 +44,10 @@ for s in "${SECRETS[@]}"; do
   fi
 done
 
+say "certificate store bucket: chorus-tls-${PROJECT} (Caddy's data survives a recreated instance)"
+gcloud storage buckets describe "gs://chorus-tls-${PROJECT}" --project "$PROJECT" >/dev/null 2>&1 || gcloud storage buckets create "gs://chorus-tls-${PROJECT}" --project "$PROJECT" --location "$REGION" --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets add-iam-policy-binding "gs://chorus-tls-${PROJECT}" --member "serviceAccount:$SA" --role roles/storage.objectAdmin --project "$PROJECT" >/dev/null
+
 say "static address: chorus-ip"
 gcloud compute addresses describe chorus-ip --region "$REGION" --project "$PROJECT" >/dev/null 2>&1 || gcloud compute addresses create chorus-ip --region "$REGION" --project "$PROJECT"
 IP=$(gcloud compute addresses describe chorus-ip --region "$REGION" --project "$PROJECT" --format 'value(address)')
@@ -65,7 +69,7 @@ if ! gcloud compute instance-templates describe "$TEMPLATE" --project "$PROJECT"
     --machine-type "$MACHINE" --image-family cos-stable --image-project cos-cloud --boot-disk-size 20GB \
     --service-account "$SA" --scopes cloud-platform --tags chorus --address "$IP" \
     --metadata-from-file startup-script=infra/startup.sh \
-    --metadata "chorus-image=${REPO_URL}:latest,chorus-hostname=${HOSTNAME_},chorus-project=${PROJECT}"
+    --metadata "chorus-image=${REPO_URL}:latest,chorus-hostname=${HOSTNAME_},chorus-project=${PROJECT},chorus-tls-domain=${CHORUS_TLS_DOMAIN:-perscholas.org}"
 fi
 
 say "managed instance group: chorus (size 1, autohealing)"

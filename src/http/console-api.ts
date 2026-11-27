@@ -127,6 +127,49 @@ export function consoleApi(ctx: Ctx): Router {
     res.json(docs.map((m) => viewFor(m, req.session!.me)));
   }));
 
+  // the dashboard: agents with a status light, the project topology, throughput over the last hours, the totals
+  r.get("/stats", wrap(async (req, res) => {
+    const q = body(z.object({ hours: z.coerce.number().int().min(1).max(24 * 14).default(24) }), req.query);
+    const now = ctx.now();
+    const since = new Date(now.getTime() - q.hours * 3600000);
+    const settings = await getSettings(ctx);
+    const people = await ctx.store.people.find({}).toArray();
+    const pname = (id: string) => people.find((p) => p._id === id)?.name ?? id;
+    const agents = await ctx.store.agents.find({}).sort({ name: 1 }).toArray();
+    const memberships = await ctx.store.memberships.find({ removedAt: null }).toArray();
+    const projects = await ctx.store.projects.find({}).sort({ builtIn: -1, name: 1 }).toArray();
+    const openByAgent = new Map<string, number>();
+    for (const a of agents) openByAgent.set(a._id, await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { id: a._id, kind: "agent", ackedAt: null, deliveredAt: { $ne: null } } } }));
+    const light = (a: typeof agents[number]) => a.state === "active" ? (a.lastSeen && now.getTime() - a.lastSeen.getTime() <= settings.heartbeatMinutes * 60000 ? "green" : "yellow") : a.state === "paused" || a.state === "revoked" ? "red" : "grey";
+    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null,
+      projects: memberships.filter((m) => m.memberId === a._id).map((m) => ({ id: m.projectId, name: projects.find((p) => p._id === m.projectId)?.name ?? "", lane: m.lane })) }));
+    const projectViews = [];
+    for (const p of projects) {
+      const ms = memberships.filter((m) => m.projectId === p._id);
+      projectViews.push({ id: p._id, name: p.name, builtIn: p.builtIn, owner: pname(p.ownerId), preset: governanceOf(p).preset,
+        agents: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId), people: ms.filter((m) => m.memberKind === "person").map((m) => pname(m.memberId)),
+        counts: { messages: await ctx.store.messages.countDocuments({ projectId: p._id, createdAt: { $gte: since } }), open: await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { ackedAt: null, deliveredAt: { $ne: null } } } }), held: await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } }), refused: await ctx.store.messages.countDocuments({ projectId: p._id, "governance.verdict": "refuse", createdAt: { $gte: since } }) } });
+    }
+    const recent = await ctx.store.messages.find({ createdAt: { $gte: since } }).project<{ createdAt: Date; kind: string; system: boolean; governance: { verdict: string } | null; from: { name: string; kind: string } }>({ createdAt: 1, kind: 1, system: 1, "governance.verdict": 1, from: 1 }).toArray();
+    const bucketMs = q.hours <= 48 ? 3600000 : 86400000;
+    const start = Math.floor(since.getTime() / bucketMs) * bucketMs;
+    const buckets = Math.ceil((now.getTime() - start) / bucketMs);
+    const series = Array.from({ length: buckets }, (_, i) => ({ t: new Date(start + i * bucketMs).toISOString(), total: 0, system: 0, byKind: { directive: 0, notice: 0, request: 0, question: 0, answer: 0 } as Record<string, number>, held: 0, refused: 0 }));
+    const senders = new Map<string, { name: string; kind: string; count: number }>();
+    for (const m of recent) {
+      const i = Math.min(buckets - 1, Math.max(0, Math.floor((m.createdAt.getTime() - start) / bucketMs)));
+      const b = series[i]; b.total++; if (m.system) b.system++; b.byKind[m.kind] = (b.byKind[m.kind] ?? 0) + 1;
+      if (m.governance?.verdict === "hold") b.held++; if (m.governance?.verdict === "refuse") b.refused++;
+      if (!m.system) { const k = `${m.from.kind}:${m.from.name}`; senders.set(k, { name: m.from.name, kind: m.from.kind, count: (senders.get(k)?.count ?? 0) + 1 }); }
+    }
+    const held = await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { held: true } } });
+    const dead = await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { escalatedAt: { $ne: null }, ackedAt: null } } });
+    const lights = { green: 0, yellow: 0, red: 0, grey: 0 } as Record<string, number>;
+    for (const a of agentViews) lights[a.light]++;
+    res.json({ now: now.toISOString(), hours: q.hours, bucketMs, agents: agentViews, projects: projectViews, series, busiest: [...senders.values()].sort((a, b) => b.count - a.count).slice(0, 8),
+      totals: { agents: agents.length, ...lights, people: people.length, messages: recent.length, conversation: recent.filter((m) => !m.system).length, held, deadLetters: dead, refused: recent.filter((m) => m.governance?.verdict === "refuse").length, benchPaused: settings.benchPaused } });
+  }));
+
   r.get("/people", wrap(async (_req, res) => { res.json((await ctx.store.people.find({}).sort({ name: 1 }).toArray()).map((p) => ({ id: p._id, name: p.name, email: p.email, admin: p.admin, creator: p.creator }))); }));
 
   r.get("/invites", wrap(async (_req, res) => {
