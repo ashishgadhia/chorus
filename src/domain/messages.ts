@@ -91,7 +91,7 @@ export function viewFor(m: MessageDoc, me: MemberRef) {
     kind: m.kind, re: m.re, priority: m.priority, text: m.text, links: m.links, createdAt: m.createdAt.toISOString(), system: m.system,
     status, deliveredAt: r?.deliveredAt?.toISOString() ?? null, ackedAt: r?.ackedAt?.toISOString() ?? null, doneAt: r?.doneAt?.toISOString() ?? null, resolution: r?.resolution ?? null, nudges: r?.nudges ?? 0,
     // every member sees where each recipient stands, so a sender knows its request was acknowledged or closed
-    recipients: m.recipients.map((x) => ({ name: x.name, status: x.doneAt ? "done" : x.ackedAt ? "ack" : x.deliveredAt ? "delivered" : "pending", resolution: x.resolution })),
+    recipients: m.recipients.map((x) => ({ name: x.name, status: x.doneAt ? "done" : x.ackedAt ? "ack" : x.deliveredAt ? "delivered" : "pending", resolution: x.resolution, nudges: x.nudges, escalated: !!x.escalatedAt })),
   };
 }
 export type MessageView = ReturnType<typeof viewFor>;
