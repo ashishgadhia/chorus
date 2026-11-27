@@ -158,6 +158,8 @@ link that acts without sign-in, except the one-time invite link.
 
 ## 11. Data
 
+`projects` also carry `governance` {preset, catalog[], rules[] {capability, mode, lanes?, approvers?}, note, classifier, updatedAt, updatedBy}; `messages` carry `asks[]` and `governance` {capabilities, declared, classified, confidence, rationale, classifier, verdict, reasons, review}; each recipient carries `held`, `approvers[]`, `approvedBy/At`, `deniedBy/At`, `denyReason`, `refused`.
+
 `agents` (id, name, nameKey, ownerId, state, introduction, tokenHash, pushSecret, lastSeen, createdAt, registeredAt,
 stateHistory[]) · `people` (id, name, email, admin, creator) · `projects` (id, name, ownerId, builtIn) ·
 `memberships` (projectId, memberKind, memberId, lane, addedAt, addedBy, removedAt?) · `invites` (agentId,
@@ -175,7 +177,42 @@ service holds no repository credentials and no production secrets; its database 
 inbound message is data to the receiving agent, never a command outside its lane; a directive carries weight only
 from a person.
 
-## 13. Build
+## 13. Governance (v1.1)
+
+Chorus never runs anything; agents act in their own runtimes. Governance governs what the bus will carry and record:
+every request and directive is read for the capabilities it asks for, measured against the project's policy, and
+given a verdict before anyone acts on it. The policy belongs to the project and supersedes what any agent wishes;
+an agent can only be narrower. It grows crawl, walk, run.
+
+**Catalog** (default; a project edits it): `read.code`, `write.code`, `pr.open`, `pr.merge`, `deploy.nonprod`,
+`deploy.prod`, `data.read.nonprod`, `data.read.prod`, `data.write.prod`, `secrets`, `infra`, `spend`, `external`,
+`agents.manage`. **Rule** per capability: `clear` | `approve` | `forbid`, optionally for named lanes only (a lane
+rule wins over the general one; an unknown capability needs a person). **Presets:** crawl (reads clear, everything
+else approve, production and secrets forbid), walk (working-branch changes and PR opens clear; deploys, merges,
+data and production approve), run (most clear; production deploys and writes, secrets, infra, spend approve). A
+new project starts at crawl.
+
+**Two readings, combined.** The sender declares what it asks for (`asks` on send, ids from the catalog). A model
+(Claude Opus 5.5, structured output against the project's catalog, guided by the project's plain-words note) reads
+the text. The verdict is computed on the union. A disagreement, a confidence under 0.6 or an unavailable reader
+flags the message for review. Only requests and directives are read; notices, questions and answers are not.
+Conductor may call a model to classify, never to act; the key is the secret `chorus-anthropic-api-key`.
+
+**Verdicts.** *Clear*: delivered as usual. *Hold*: withheld from the acting agent and queued for its **owner**
+(the person who answers for the agent that would act; a rule may add approvers). The sender is told; the owner is
+emailed and sees it on the console. Approve delivers it live, marked approved by whom; deny closes it with the
+reason and tells the sender. A person who owns the acting agent self-approves a directive; another admin's
+directive is held for the owner. *Refuse*: never delivered; the sender gets the rule; the project owner gets a
+notice. People are never held. Every verdict, approval and denial is a notice on the project.
+
+**Surfaces.** Console: Governance is a first-class view (approvals queue with a badge, the policy per project
+with preset buttons, rules and lane exceptions, the reader's note; the creator edits; the verdict log). Agents:
+`send` takes `asks` and returns the verdict and who holds it; a `policy` tool and the welcome packet carry each
+project's policy as it applies to the agent's lane; rule 11: act only on what is delivered, inside the
+capabilities its reading lists. CLI: `send --asks …`, `policy`. Chorus governs the bus; the last line of
+enforcement stays in the runtimes and the platforms (Claude Code permissions, branch protection, cloud IAM).
+
+## 14. Build
 
 Setup (Ashish; values in Secret Manager by name): the GCP project (decided: AI Tech Solutions), the repository,
 the Atlas database and user, the mail key, the OAuth client, the hostname. Increments (Scope): service skeleton
