@@ -152,7 +152,7 @@ link that acts without sign-in, except the one-time invite link.
 | Secrets | Secret Manager, read at boot by the instance's service account: the connection string, the session secret, the sign-in client, the mail key |
 | Email | A SendGrid sender, one secret |
 | Sign-in | Google OAuth, the allowed domain only, then the admin list |
-| Deploy | `AI-Tech-Solutions-PS/chorus`, main is the deploy branch; Cloud Build builds into Artifact Registry and rolls the group (`infra/`) |
+| Deploy | `ashishgadhia/chorus`, main is the deploy branch; Cloud Build builds into Artifact Registry and rolls the group (`infra/`) |
 | Logs | Cloud Logging from the container's stdout |
 | Stack | Node 22, TypeScript, Express, the MongoDB driver, the official MCP server library over streamable HTTP, a Vite and React console on Chorus's own identity; one process, one container |
 

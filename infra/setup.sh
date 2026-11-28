@@ -82,5 +82,5 @@ elif ! gcloud compute instance-groups managed describe chorus --zone "$ZONE" --p
 fi
 
 say "cloud build trigger (main → build, push, roll)"
-echo "  create it in the console or with: gcloud builds triggers create github --name chorus-main --repo-owner AI-Tech-Solutions-PS --repo-name chorus --branch-pattern '^main$' --build-config cloudbuild.yaml --project $PROJECT"
+echo "  create it in the console or with: gcloud builds triggers create github --name chorus-main --repo-owner ashishgadhia --repo-name chorus --branch-pattern '^main$' --build-config cloudbuild.yaml --project $PROJECT"
 say "done. Next: infra/deploy.sh <tag> after the first image is in the registry."
