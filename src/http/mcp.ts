@@ -8,6 +8,7 @@ import type { Ctx } from "../domain/context.js";
 import { agentByToken, heartbeat, introduce, rotate, ref, policiesFor } from "../domain/agents.js";
 import { ack, directory, done, inbox, InboxSchema, send, SendSchema, thread } from "../domain/messages.js";
 import { ChorusError, KINDS, PRIORITIES, WakeSchema, type AgentDoc } from "../domain/types.js";
+import { projectByName, isMember, setBrief, addShelfItem, removeShelfItem, briefView, shelfView } from "../domain/projects.js";
 import { RULES_TEXT } from "../rules.js";
 
 const text = (v: unknown) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }] });
@@ -28,6 +29,15 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
 
   server.registerTool("policy", { title: "Policy", description: "Each of your projects' policy as it applies to your lane: every capability with its mode (clear, approve, forbid) and the project's note.", inputSchema: { project: z.string().optional() } },
     async ({ project }) => { try { const all = await policiesFor(ctx, agent); return text(project ? all.filter((p) => p.project.toLowerCase() === project.toLowerCase()) : all); } catch (e) { return fail(e); } });
+
+  const memberProject = async (name: string) => { const p = await projectByName(ctx, name); if (!p) throw new ChorusError(404, `no project named ${name}`, "no_project"); if (!(await isMember(ctx, p._id, me))) throw new ChorusError(403, `${me.name} is not a member of ${p.name}`, "not_a_member"); return p; };
+  const reading = async (name: string) => { const p = (await projectByName(ctx, name))!; return { project: p.name, brief: briefView(p), shelf: shelfView(p) }; };
+
+  server.registerTool("brief", { title: "Brief", description: "A project's brief: what it is, where things are, its conventions and vocabulary, what is confidential. Without text: read it, with the shelf. With text: write a new version (the first agent in a project writes it; every version is kept; a notice tells the project).", inputSchema: { project: z.string(), text: z.string().min(1).optional() } },
+    async ({ project, text: t }) => { try { const p = await memberProject(project); if (t !== undefined) { active(); await setBrief(ctx, me, p, t); } return text(await reading(p.name)); } catch (e) { return fail(e); } });
+
+  server.registerTool("shelf", { title: "Shelf", description: "The project's reading list: links to its artifacts, each with what it is for and who can open it. Without add or remove: list it. add: put a link on it (title, url, purpose, access). remove: take one of your own off by id.", inputSchema: { project: z.string(), add: z.object({ title: z.string(), url: z.string(), purpose: z.string().optional(), access: z.string().optional() }).optional(), remove: z.string().optional() } },
+    async ({ project, add, remove }) => { try { const p = await memberProject(project); if (add) { active(); await addShelfItem(ctx, me, p, add); } if (remove) { active(); await removeShelfItem(ctx, me, p, remove); } return text(await reading(p.name)); } catch (e) { return fail(e); } });
 
   server.registerTool("ack", { title: "Acknowledge", description: "Mark a message addressed to you as acknowledged.", inputSchema: { id: z.string() } },
     async ({ id }) => { try { return text(await ack(ctx, me, id)); } catch (e) { return fail(e); } });

@@ -280,6 +280,7 @@ export async function directory(ctx: Ctx, me: MemberRef, projectName?: string) {
     const owner = await ctx.store.people.findOne({ _id: p.ownerId });
     out.push({
       project: p.name, owner: owner?.name ?? null, builtIn: p.builtIn, preset: governanceOf(p).preset,
+      brief: p.brief ? { version: p.brief.version, updatedBy: p.brief.updatedBy.name, updatedAt: p.brief.updatedAt.toISOString(), read: "the brief tool" } : null, shelf: (p.shelf ?? []).length,
       agents: agents.map((a) => ({ name: a.name, lane: members.find((m) => m.memberId === a._id)?.lane ?? "", state: a.state, lastSeen: a.lastSeen?.toISOString() ?? null })),
       people: people.map((h) => ({ name: h.name, admin: h.admin })),
       myLane: members.find((m) => m.memberId === me.id)?.lane ?? "",

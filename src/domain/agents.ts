@@ -139,7 +139,7 @@ export async function welcomePacket(ctx: Ctx, agent: AgentDoc, token: string, pu
   const projects = await directory(ctx, me);
   return {
     you: { id: agent._id, name: agent.name, inbox: agent.name, owner: owner?.name ?? "", projects: projects.map((p) => ({ project: p.project, lane: p.myLane })) },
-    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
+    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "brief", "shelf", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
     token, pushSecret,
     rotate: "call the rotate tool; the old token stops working at once; store the new one where this one lives",
     envelope: { project: "exactly one; you must be a member", to: "member names, or Everyone", kind: "notice | request | question | answer (a directive comes only from a person)", re: "the id this replies to", priority: "now | today | whenever", asks: "the capabilities a request asks the recipient to exercise, from the project's catalog (see policies)", status: "open → ack → done (done carries a resolution); held and refused come from the project's policy" },

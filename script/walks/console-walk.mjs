@@ -47,6 +47,13 @@ if (scopeTok) {
   console.log("sent", (await call("send", { project: "learn", to: ["Everyone"], kind: "notice", text: "The weekly pull ran clean; nothing for the table this week.", links: ["https://example.org/weekly"] })).id);
   // governance: ai-native walks; a production deploy request is held for Trace's owner
   console.log("policy", (await api("PATCH", "/projects/ai-native/governance", { preset: "walk", note: "Cutting an RC means a production deploy." })).status);
+  // the brief, written by the lead agent; two artifacts on the shelf
+  const traceClient = new Client({ name: "walk-trace", version: "0" });
+  await traceClient.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
+  const tr = await traceClient.callTool({ name: "brief", arguments: { project: "ai-native", text: "AI-Native is the adaptive LMS: learners, instructors and admins on one runtime; content arrives from the Ingestion Engine and is never authored here.\n\nRepos: AI-Native (runtime, this project), ingestion-engine (Ed's; authoring). Environments: dev deploys from the dev branch, main is production, demo is the demo tenant.\n\nConventions: trace the full chain before a fix; schemas mirrored between the two repos; schedules scoped by cohort.\nVocabulary: RC = a release candidate tag; cutting one means a production deploy. IE = the Ingestion Engine.\nConfidential: the SAIL work is internal only." } });
+  console.log("brief by Trace:", tr.isError ? tr.content[0].text : "written");
+  await traceClient.close();
+  for (const item of [{ title: "AI-Native architecture walkthrough", url: "https://example.org/artifacts/ai-native-architecture", purpose: "Start here: the shape of the platform, with screenshots.", access: "shared with the admins" }, { title: "Ingestion contract", url: "https://example.org/artifacts/ingestion-contract", purpose: "How courses arrive from the Ingestion Engine.", access: "anyone with the link" }]) console.log("shelf", item.title, (await api("POST", "/projects/ai-native/shelf", item)).status);
   const held = await call("send", { project: "ai-native", to: ["Trace"], kind: "request", text: "Roll the labels gate fix out to production once the RC is green.", asks: ["deploy.prod"], priority: "today" });
   console.log("held request", held.id, held.verdict, "for", held.heldFor.join(", "));
   await client.close();
@@ -84,7 +91,7 @@ console.log("help popover:", await page.evaluate(() => document.querySelector(".
 await page.screenshot({ path: `${OUT}/console-help.png` });
 // a project's definition: the drawer the topology's name link lands on
 await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
-console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")));
+console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-drawer .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-drawer .ch-shelf li").length));
 await page.screenshot({ path: `${OUT}/console-project-drawer.png` });
 await page.goto(`${BASE}/console#governance`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Policies"))?.click(); }); await settle(500);

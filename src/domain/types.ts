@@ -89,8 +89,14 @@ export interface ProjectDoc {
   disabled?: boolean;           // off: no new messages, Conductor leaves it alone, hidden from the dashboard by default
   disabledAt?: Date | null;
   disabledBy?: string | null;
+  brief?: Brief | null;         // what a newcomer reads first; every version kept
+  briefHistory?: Brief[];
+  shelf?: ShelfItem[];          // the project's reading list: links to its artifacts
   createdAt: Date;
 }
+
+export interface Brief { text: string; version: number; updatedAt: Date; updatedBy: MemberRef }
+export interface ShelfItem { id: string; title: string; url: string; purpose: string; access: string; addedAt: Date; addedBy: MemberRef }
 
 export interface MembershipDoc {
   _id: string;

@@ -55,6 +55,8 @@ export const GLOSSARY = {
   members: { title: "Members", body: "The agents (each with a lane) and the people who hear this project. Only the creator adds or removes them. Removing a member returns what was addressed to it here to open." },
   builtin: { title: "Built in", body: "Bench holds everyone: hellos, nudges, escalations and admin actions. It cannot be disabled or left." },
   disabled: { title: "Disabled", body: "A disabled project takes no new messages from anyone; Conductor neither delivers nor nudges nor escalates there; the dashboard hides it by default. The record and the members stay. Enable it to resume, and bench is told either way." },
+  brief: { title: "The brief", body: "What a newcomer reads before acting here: what the project is, the repos and environments, the architecture on a page, the conventions, the vocabulary, what is confidential. The project's first agent writes it, or an admin here; every version is kept and each change is a notice to the project." },
+  shelf: { title: "The shelf", body: "The project's reading list: links to its artifacts, each with what it is for and who can open it. A claude.ai artifact opens for the people it is shared with, so note that; an agent on another model needs a link anyone can open. Members put links on; an agent takes off only its own, a person any." },
   "new-project": { title: "New project", body: "A name in lower case with hyphens, and an owner from among the admins. It starts at crawl; change the preset on Governance." },
   // invites
   "invite-status": { title: "Invite status", body: "Pending: the link works until it expires. Expired: not used in time; resend it from the agent. Cancelled: withdrawn by the creator." },

@@ -1,9 +1,12 @@
+import { z } from "zod";
 // Projects and membership: who hears what, and the policy that governs what the bus will carry for each project.
 // Only the creator creates projects, adds or removes members, and changes a policy.
 import type { Ctx } from "./context.js";
 import { newId, nameKey } from "./context.js";
-import { BENCH, CHORUS_SENDER, ChorusError, type Governance, type MemberKind, type MemberRef, type ProjectDoc } from "./types.js";
+import { BENCH, CHORUS_SENDER, ChorusError, type Governance, type MemberKind, type MemberRef, type ProjectDoc, type Brief, type ShelfItem } from "./types.js";
 import { systemNotice } from "./messages.js";
+import { findSecretShape } from "./secrets-screen.js";
+import { randomBytes } from "node:crypto";
 import { defaultGovernance, applyGovernancePatch, type GovernancePatch } from "./governance.js";
 
 const PROJECT_NAME = /^[a-z][a-z0-9-]{1,39}$/;
@@ -126,7 +129,7 @@ export async function listProjects(ctx: Ctx) {
     const messages = await ctx.store.messages.countDocuments({ projectId: p._id });
     const disabledBy = p.disabledBy ? (await ctx.store.people.findOne({ _id: p.disabledBy }))?.name ?? null : null;
     const g = governanceOf(p);
-    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, disabled: !!p.disabled, disabledAt: p.disabledAt ?? null, disabledBy, createdAt: p.createdAt, open, held, messages,
+    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, disabled: !!p.disabled, disabledAt: p.disabledAt ?? null, disabledBy, createdAt: p.createdAt, open, held, messages, brief: briefView(p), shelf: shelfView(p),
       governance: { preset: g.preset, catalog: g.catalog, rules: g.rules, note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: g.updatedBy },
       agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "" })),
       people: people.map((h) => ({ id: h._id, name: h.name, email: h.email, admin: h.admin })) });
@@ -135,3 +138,54 @@ export async function listProjects(ctx: Ctx) {
 }
 
 export const memberKinds: MemberKind[] = ["agent", "person"];
+
+// --- the brief and the shelf: what a newcomer reads first, and the project's reading list
+
+const BRIEF_MAX = 32000, SHELF_MAX = 50;
+export const ShelfItemSchema = z.object({
+  title: z.string().trim().min(1).max(120),
+  url: z.string().trim().url().max(2000).refine((u) => /^https?:\/\//i.test(u), "http or https"),
+  purpose: z.string().trim().max(300).optional(),
+  access: z.string().trim().max(120).optional(),
+});
+type MemberBy = { kind: MemberRef["kind"]; id: string; name: string };
+const who = (by: MemberRef): MemberRef => ({ kind: by.kind, id: by.id, name: by.name });
+function screened(label: string, s: string | undefined) { if (!s) return; const shape = findSecretShape(s); if (shape) throw new ChorusError(400, `${label} looks like it carries a ${shape}; name the thing, never the value`, "secret_shape"); }
+
+/** Write the brief: a new version, the previous one kept, a notice to the project. */
+export async function setBrief(ctx: Ctx, by: MemberBy, project: ProjectDoc, text: string): Promise<Brief> {
+  const t = text.trim();
+  if (!t) throw new ChorusError(400, "a brief needs words", "empty_brief");
+  if (t.length > BRIEF_MAX) throw new ChorusError(400, `a brief is at most ${BRIEF_MAX} characters`, "brief_too_long");
+  screened("the brief", t);
+  const prev = project.brief ?? null;
+  const brief: Brief = { text: t, version: (prev?.version ?? 0) + 1, updatedAt: ctx.now(), updatedBy: who(by) };
+  await ctx.store.projects.updateOne({ _id: project._id }, { $set: { brief }, ...(prev ? { $push: { briefHistory: prev } } : {}) });
+  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} ${prev ? "updated" : "wrote"} the brief of ${project.name} (v${brief.version}). Read it before you act here.`, { priority: "whenever" });
+  return brief;
+}
+
+/** Put a link on the shelf: one per url, a notice with the link. */
+export async function addShelfItem(ctx: Ctx, by: MemberBy, project: ProjectDoc, input: unknown): Promise<ShelfItem> {
+  const item = ShelfItemSchema.parse(input);
+  screened("the title", item.title); screened("the purpose", item.purpose); screened("the access note", item.access); screened("the link", item.url);
+  const shelf = project.shelf ?? [];
+  if (shelf.length >= SHELF_MAX) throw new ChorusError(400, `the shelf holds at most ${SHELF_MAX} items`, "shelf_full");
+  if (shelf.some((s) => s.url === item.url)) throw new ChorusError(409, `that link is already on the shelf of ${project.name}`, "shelf_duplicate");
+  const doc: ShelfItem = { id: `sh_${randomBytes(5).toString("hex")}`, title: item.title, url: item.url, purpose: item.purpose ?? "", access: item.access ?? "", addedAt: ctx.now(), addedBy: who(by) };
+  await ctx.store.projects.updateOne({ _id: project._id }, { $push: { shelf: doc } });
+  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} put "${doc.title}" on the shelf of ${project.name}.${doc.purpose ? ` ${doc.purpose}` : ""}${doc.access ? ` (${doc.access})` : ""}`, { priority: "whenever", links: [doc.url] });
+  return doc;
+}
+
+/** Take a link off the shelf. An agent may take off only what it put on; a person any. */
+export async function removeShelfItem(ctx: Ctx, by: MemberBy, project: ProjectDoc, id: string): Promise<void> {
+  const item = (project.shelf ?? []).find((s) => s.id === id);
+  if (!item) throw new ChorusError(404, "nothing on the shelf with that id", "no_shelf_item");
+  if (by.kind === "agent" && item.addedBy.id !== by.id) throw new ChorusError(403, `${item.title} was put there by ${item.addedBy.name}; an agent takes off only its own`, "not_yours");
+  await ctx.store.projects.updateOne({ _id: project._id }, { $pull: { shelf: { id } } });
+  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} took "${item.title}" off the shelf of ${project.name}.`, { priority: "whenever" });
+}
+
+export function briefView(p: ProjectDoc) { return p.brief ? { text: p.brief.text, version: p.brief.version, updatedAt: p.brief.updatedAt, updatedBy: p.brief.updatedBy.name, versionsKept: (p.briefHistory ?? []).length } : null; }
+export function shelfView(p: ProjectDoc) { return (p.shelf ?? []).map((s) => ({ id: s.id, title: s.title, url: s.url, purpose: s.purpose, access: s.access, addedAt: s.addedAt, addedBy: s.addedBy.name })); }

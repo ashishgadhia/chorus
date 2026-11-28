@@ -1,17 +1,19 @@
-// Projects: members and lanes, open counts; a drawer per project (#project=<name>) with its definition. Create a
-// project, add or remove a person, disable or enable it (creator).
-import { useState } from "react";
+// Projects: each project as a card with its definition in sections (agents, people, the brief, the shelf) and a
+// drawer per project (#project=<name>) with the full brief, the full shelf and the editors. The creator creates
+// projects, adds or removes people, disables or enables; any admin writes the brief and puts links on the shelf.
+import { useEffect, useRef, useState } from "react";
 import { api, useResource, fmt, type Me, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
 
 type Person = { id: string; name: string; email: string; admin: boolean };
+const enc = (s: string) => encodeURIComponent(s);
+const briefMeta = (p: ProjectView) => p.brief ? `v${p.brief.version} · ${p.brief.updatedBy} · ${fmt(p.brief.updatedAt)}` : "";
 
 export function Projects({ me, open }: { me: Me; open: string | null }) {
   const projects = useResource<ProjectView[]>("/projects", 20000);
   const people = useResource<Person[]>("/people", 0);
   const [n, setN] = useState({ name: "", ownerEmail: "" });
-  const [addPerson, setAddPerson] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await projects.reload(); } catch (e) { setErr((e as Error).message); } };
   const selected = open ? projects.data?.find((p) => p.name === open) ?? null : null;
@@ -21,22 +23,29 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
       {projects.error && <p className="err">{projects.error}</p>}
       <div className="ch-cards">
         {projects.data?.map((p) => (
-          <article key={p.id} className={`ch-card ${p.disabled ? "off" : ""}`}>
+          <article key={p.id} className={`ch-card project ${p.disabled ? "off" : ""}`}>
             <header>
               <span className={`cardicon ${p.builtIn ? "spot" : ""}`}><Icon name={p.disabled ? "pause" : p.builtIn ? "bench" : "project"} size={18} /></span>
-              <h2><a href={`#project=${encodeURIComponent(p.name)}`} title="Open the project">{p.name}</a></h2>
+              <h2><a href={`#project=${enc(p.name)}`} title="Open the project">{p.name}</a></h2>
               {p.builtIn && <><span className="pill">built in</span><Help k="builtin" /></>}
               {p.disabled && <span className="pill off"><Icon name="pause" size={11} />disabled</span>}
               {p.open > 0 && <span className="pill st-open"><span className="dot" />{p.open} open</span>}
             </header>
             <div className="stat"><span><Icon name="owner" size={13} /> owner <strong>{p.owner?.name ?? "—"}</strong><Help k="project-owner" /></span><span><Icon name="agent" size={13} /> <strong>{p.agents.length}</strong> {p.agents.length === 1 ? "agent" : "agents"}</span><span><Icon name="people" size={13} /> <strong>{p.people.length}</strong> {p.people.length === 1 ? "person" : "people"}</span></div>
             <h3>Agents<Help k="members" /></h3>
-            <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.lane && <span className="muted"><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>
+            <Members p={p} me={me} onChanged={projects.reload} setErr={setErr} kind="agents" />
             <h3>People</h3>
-            <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={act(() => api("DELETE", `/projects/${p.name}/people/${h.id}`))}>×</button>}</li>)}</ul>
+            <Members p={p} me={me} onChanged={projects.reload} setErr={setErr} kind="people" />
+            <h3>Brief<Help k="brief" /><span className="meta">{briefMeta(p)}</span></h3>
+            {p.brief ? <p className="ch-brief clamp">{p.brief.text}</p> : <p className="faint">No brief yet. {p.agents.length ? "Its first agent writes it, or an admin here." : "The first agent in writes it, or an admin here."}</p>}
+            <div><a className="link small" href={`#project=${enc(p.name)}`}>{p.brief ? "Read the brief" : "Write the brief"}</a></div>
+            <h3>Shelf<Help k="shelf" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "item" : "items"}` : ""}</span></h3>
+            <Shelf items={p.shelf.slice(0, 3)} />
+            {p.shelf.length > 3 && <div><a className="link small" href={`#project=${enc(p.name)}`}>and {p.shelf.length - 3} more</a></div>}
+            {!p.shelf.length && <p className="faint">Nothing on the shelf yet. <a className="link small" href={`#project=${enc(p.name)}`}>Put a link on it</a></p>}
             {me.creator && !p.builtIn && (
               <div className="foot">
-                <AddPerson people={people.data ?? []} project={p} value={addPerson[p.name] ?? ""} onChange={(v) => setAddPerson({ ...addPerson, [p.name]: v })} onAdd={act(async () => { await api("POST", `/projects/${p.name}/people`, { email: addPerson[p.name] }); setAddPerson({ ...addPerson, [p.name]: "" }); })} />
+                <AddPersonMenu candidates={(people.data ?? []).filter((h) => !p.people.some((x) => x.id === h.id))} onPick={(email) => act(() => api("POST", `/projects/${p.name}/people`, { email }))()} />
                 <span className="ch-onoff"><Help k="disabled" /><Switch on={!p.disabled} label={`${p.name}: on or off`} onChange={(on) => act(() => api("POST", `/projects/${p.name}/enabled`, { enabled: on }))()} /></span>
               </div>
             )}
@@ -60,12 +69,45 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
   );
 }
 
-/** A compact select with a plus: the people not yet in the project. */
-function AddPerson({ people, project, value, onChange, onAdd }: { people: Person[]; project: ProjectView; value: string; onChange: (v: string) => void; onAdd: () => Promise<void> }) {
+/** The agents (with lane and state) or the people (with the owner chip and the creator's remove) of a project, one line each. */
+function Members({ p, me, kind, onChanged, setErr }: { p: ProjectView; me: Me; kind: "agents" | "people"; onChanged: () => Promise<void>; setErr: (e: string | null) => void }) {
+  const remove = (id: string) => async () => { setErr(null); try { await api("DELETE", `/projects/${p.name}/people/${id}`); await onChanged(); } catch (e) { setErr((e as Error).message); } };
+  if (kind === "agents") return <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.lane && <span className="muted" title={a.lane}><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>;
+  return <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={remove(h.id)}>×</button>}</li>)}</ul>;
+}
+
+/** The shelf's links: title, purpose, who can open it. */
+function Shelf({ items, onRemove }: { items: ProjectView["shelf"]; onRemove?: (id: string) => void }) {
+  if (!items.length) return null;
   return (
-    <span className="ch-addgroup">
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Add a person to ${project.name}`}><option value="">Add a person…</option>{people.filter((h) => !project.people.some((x) => x.id === h.id)).map((h) => <option key={h.id} value={h.email}>{h.name}</option>)}</select>
-      <button type="button" className="iconbtn" aria-label="Add" title="Add" disabled={!value} onClick={onAdd}><Icon name="plus" size={14} /></button>
+    <ul className="ch-shelf">
+      {items.map((i) => (
+        <li key={i.id}>
+          <span className="glyph"><Icon name="arrow" size={13} /></span>
+          <span className="what"><a href={i.url} target="_blank" rel="noreferrer" title={i.url}>{i.title}</a>{i.purpose && <span className="purpose">{i.purpose}</span>}{onRemove && <span className="by">{i.addedBy} · {fmt(i.addedAt)}</span>}</span>
+          <span className="access">{i.access}{onRemove && <button className="x" title="Take it off the shelf" onClick={() => onRemove(i.id)}>×</button>}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** "+ Add a person": a small menu of the people not yet in the project; nothing when there is nobody left to add. */
+function AddPersonMenu({ candidates, onPick }: { candidates: Person[]; onPick: (email: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); };
+  }, [open]);
+  if (!candidates.length) return <span />;
+  return (
+    <span className="ch-menu" ref={ref}>
+      <button type="button" className="btn ghost small" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="plus" size={14} />Add a person</button>
+      {open && <ul role="menu">{candidates.map((h) => <li key={h.id} role="none"><button type="button" role="menuitem" onClick={async () => { setOpen(false); await onPick(h.email); }}><Avatar name={h.name} size={20} />{h.name}<span className="faint">{h.email}</span></button></li>)}</ul>}
     </span>
   );
 }
@@ -75,39 +117,65 @@ function Switch({ on, label, onChange }: { on: boolean; label: string; onChange:
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className={`ch-switch ${on ? "on" : ""}`} onClick={() => onChange(!on)}><span className="knob" /><span className="word">{on ? "on" : "off"}</span></button>;
 }
 
-/** The project's definition: who it answers to, what its policy allows, whether it is on, who hears it; the creator's switches. */
+/** The project's definition in full: who it answers to, its policy, its state, its counts, the brief, the shelf, the members, the switches. */
 function ProjectDrawer({ p, me, people, onClose, onChanged }: { p: ProjectView; me: Me; people: Person[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const [err, setErr] = useState<string | null>(null);
-  const [addPerson, setAddPerson] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(p.brief?.text ?? "");
+  const [adding, setAdding] = useState(false);
+  const [link, setLink] = useState({ title: "", url: "", purpose: "", access: "" });
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await onChanged(); } catch (e) { setErr((e as Error).message); } };
-  const enc = encodeURIComponent(p.name);
   return (
     <>
       <div className="ch-scrim" onClick={onClose} />
       <aside className="ch-drawer" role="dialog" aria-label={p.name}>
         <div className="ch-drawer-head"><h2><span className={`cardicon ${p.disabled ? "danger" : p.builtIn ? "spot" : ""}`}><Icon name={p.disabled ? "pause" : p.builtIn ? "bench" : "project"} size={18} /></span>{p.name}{p.builtIn && <span className="pill">built in</span>}{p.disabled && <span className="pill off"><Icon name="pause" size={11} />disabled</span>}</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
-        <p className="muted small">The project's definition: who it answers to, what its policy allows, whether it is on, and who hears it.</p>
         <dl className="ch-dl">
           <dt><Icon name="owner" size={13} />Owner<Help k="project-owner" /></dt><dd>{p.owner ? <span className="who"><Avatar name={p.owner.name} size={20} />{p.owner.name}</span> : "—"} <span className="muted">{p.owner?.email}</span></dd>
           <dt><Icon name="clock" size={13} />Created</dt><dd>{fmt(p.createdAt)}</dd>
           <dt><Icon name="shield" size={13} />Policy<Help k="presets" /></dt><dd><span className={`pill preset-${p.governance.preset}`}>{p.governance.preset}</span><a href="#governance">open the policy</a>{p.governance.note && <span className="muted small">note: {p.governance.note}</span>}</dd>
           <dt><Icon name={p.disabled ? "pause" : "play"} size={13} />State<Help k="disabled" /></dt><dd>{p.disabled ? <span>disabled {fmt(p.disabledAt)}{p.disabledBy ? ` by ${p.disabledBy}` : ""}; takes no new messages</span> : <span className="pill st-done live"><span className="dot" />on, delivering</span>}</dd>
-          <dt><Icon name="inbox" size={13} />Messages</dt><dd><a href={`#messages=project:${enc}`}>{p.messages} {p.messages === 1 ? "message" : "messages"}</a><span className="muted">{p.open ? `${p.open} open` : "nothing open"}{p.held ? ` · ${p.held} held` : ""}</span></dd>
+          <dt><Icon name="inbox" size={13} />Messages</dt><dd><a href={`#messages=project:${enc(p.name)}`}>{p.messages} {p.messages === 1 ? "message" : "messages"}</a><span className="muted">{p.open ? `${p.open} open` : "nothing open"}{p.held ? ` · ${p.held} held` : ""}</span></dd>
         </dl>
-        <h3>Agents<Help k="members" /></h3>
-        <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.lane && <span className="muted"><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>
-        <h3>People</h3>
-        <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={act(() => api("DELETE", `/projects/${p.name}/people/${h.id}`))}>×</button>}</li>)}</ul>
+
+        <h3 className="sect">Brief<Help k="brief" /><span className="meta">{briefMeta(p)}{p.brief?.versionsKept ? ` · ${p.brief.versionsKept} earlier kept` : ""}</span></h3>
+        {!editing && (p.brief ? <p className="ch-brief">{p.brief.text}</p> : <p className="faint">No brief yet. The first agent in writes it with the brief tool; or write it here.</p>)}
+        {!editing && <div><button className="link small" onClick={() => { setDraft(p.brief?.text ?? ""); setEditing(true); }}><Icon name="write" size={13} /> {p.brief ? "Edit the brief" : "Write the brief"}</button></div>}
+        {editing && (
+          <div className="ch-actions">
+            <textarea id="brief-text" rows={12} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="What the project is, the repos and environments, the architecture on a page, the conventions, the vocabulary, what is confidential. Names of things, never values." />
+            <div className="row"><button className="btn" disabled={!draft.trim()} onClick={act(async () => { await api("PUT", `/projects/${p.name}/brief`, { text: draft }); setEditing(false); })}><Icon name="check" size={14} />Save as v{(p.brief?.version ?? 0) + 1}</button><button className="link" onClick={() => setEditing(false)}>Cancel</button></div>
+          </div>
+        )}
+
+        <h3 className="sect">Shelf<Help k="shelf" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "item" : "items"}` : ""}</span></h3>
+        <Shelf items={p.shelf} onRemove={(id) => act(() => api("DELETE", `/projects/${p.name}/shelf/${id}`))()} />
+        {!p.shelf.length && !adding && <p className="faint">Nothing on the shelf yet.</p>}
+        {!adding && <div><button className="link small" onClick={() => setAdding(true)}><Icon name="plus" size={13} /> Put a link on the shelf</button></div>}
+        {adding && (
+          <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); await act(async () => { await api("POST", `/projects/${p.name}/shelf`, { title: link.title, url: link.url, ...(link.purpose ? { purpose: link.purpose } : {}), ...(link.access ? { access: link.access } : {}) }); setLink({ title: "", url: "", purpose: "", access: "" }); setAdding(false); })(); }}>
+            <label>Title<input id="shelf-title" value={link.title} onChange={(e) => setLink({ ...link, title: e.target.value })} required placeholder="AI-Native architecture walkthrough" /></label>
+            <label>Link<input id="shelf-url" type="url" value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} required placeholder="https://claude.ai/artifact/…" /></label>
+            <label>What it is for<input id="shelf-purpose" value={link.purpose} onChange={(e) => setLink({ ...link, purpose: e.target.value })} placeholder="Start here: the shape of the platform, with screenshots." /></label>
+            <label>Who can open it<input id="shelf-access" value={link.access} onChange={(e) => setLink({ ...link, access: e.target.value })} placeholder="shared with the admins · anyone with the link" /></label>
+            <div className="row"><button className="btn" type="submit"><Icon name="plus" size={14} />Put it on the shelf</button><button type="button" className="link" onClick={() => setAdding(false)}>Cancel</button></div>
+          </form>
+        )}
+
+        <h3 className="sect">Agents<Help k="members" /></h3>
+        <Members p={p} me={me} onChanged={onChanged} setErr={setErr} kind="agents" />
+        <h3 className="sect">People</h3>
+        <Members p={p} me={me} onChanged={onChanged} setErr={setErr} kind="people" />
         {me.creator && !p.builtIn && (
           <>
-            <h3>Actions</h3>
+            <h3 className="sect">Actions</h3>
             <div className="foot">
-              <AddPerson people={people} project={p} value={addPerson} onChange={setAddPerson} onAdd={act(async () => { await api("POST", `/projects/${p.name}/people`, { email: addPerson }); setAddPerson(""); })} />
+              <AddPersonMenu candidates={people.filter((h) => !p.people.some((x) => x.id === h.id))} onPick={(email) => act(() => api("POST", `/projects/${p.name}/people`, { email }))()} />
               <span className="ch-onoff"><Help k="disabled" /><Switch on={!p.disabled} label={`${p.name}: on or off`} onChange={(on) => act(() => api("POST", `/projects/${p.name}/enabled`, { enabled: on }))()} /></span>
             </div>
-            {err && <p className="err">{err}</p>}
           </>
         )}
+        {err && <p className="err">{err}</p>}
       </aside>
     </>
   );

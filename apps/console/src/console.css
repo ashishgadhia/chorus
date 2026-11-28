@@ -210,6 +210,25 @@ a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 .ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem 1.15rem; display: flex; flex-direction: column; align-items: stretch; gap: 0.6rem; min-width: 0; position: relative; transition: border-color 120ms, transform 120ms; }
 .ch-card > .foot, .ch-drawer .foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
 .ch-card > .foot { margin-top: auto; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.ch-card.project > h3, .ch-drawer h3.sect { display: flex; align-items: center; gap: 0.35rem; border-top: 1px solid var(--line); padding-top: 0.7rem; margin-top: 0.15rem; }
+.ch-card.project > h3 .meta, .ch-drawer h3 .meta { margin-left: auto; font-family: var(--font-mono); font-weight: 500; font-size: 0.7rem; letter-spacing: 0; text-transform: none; color: var(--faint); white-space: nowrap; }
+.ch-brief { white-space: pre-wrap; line-height: 1.55; font-size: 0.9rem; overflow-wrap: anywhere; }
+.ch-brief.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ch-shelf { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.4rem; font-size: 0.9rem; }
+.ch-shelf li { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; column-gap: 0.5rem; min-width: 0; }
+.ch-shelf li .glyph { color: var(--spot); align-self: center; }
+.ch-shelf li .what { min-width: 0; display: grid; }
+.ch-shelf li .what a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-shelf li .what .purpose { color: var(--muted); font-size: 0.82rem; }
+.ch-shelf li .what .by { color: var(--faint); font-size: 0.78rem; }
+.ch-shelf li .access { font-size: 0.78rem; color: var(--faint); white-space: nowrap; }
+.ch-menu { position: relative; display: inline-block; }
+.ch-menu ul { position: absolute; bottom: calc(100% + 6px); left: 0; margin: 0; padding: 0.35rem; list-style: none; min-width: 17rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow); z-index: 30; display: grid; gap: 0.1rem; }
+.ch-drawer .ch-menu ul { bottom: auto; top: calc(100% + 6px); }
+.ch-menu li button { display: flex; align-items: center; gap: 0.5rem; width: 100%; text-align: left; background: none; border: 0; padding: 0.45rem 0.6rem; border-radius: 8px; font: inherit; color: var(--fg); cursor: pointer; }
+.ch-menu li button:hover, .ch-menu li button:focus-visible { background: var(--raised); outline: none; }
+.ch-menu li button .faint { margin-left: auto; font-size: 0.8rem; }
+.btn.small { padding: 0.4rem 0.8rem; font-size: 0.85rem; }
 .ch-onoff { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; }
 .ch-onoff .ch-help { margin-left: 0; }
 .ch-addgroup { display: inline-flex; align-items: stretch; min-width: 0; max-width: 100%; }
@@ -237,7 +256,7 @@ a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 .ch-card .stat { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
 .ch-card .stat strong { color: var(--fg); font-weight: 600; }
 .ch-members { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.35rem; font-size: 0.9rem; }
-.ch-members li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; min-width: 0; }
+.ch-members li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; min-width: 0; white-space: nowrap; }
 .ch-members li > .faint, .ch-members li > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-members li > .pill, .ch-members li > .ch-avatar, .ch-members li > button.x, .ch-members li > a, .ch-members li > .light { flex: 0 0 auto; }
 .ch-notice { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); width: min(680px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--spot); border-radius: var(--radius); padding: 1rem 1.1rem; box-shadow: var(--shadow); display: grid; gap: 0.6rem; z-index: 30; }
@@ -284,3 +303,4 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-topology .node.off rect { fill: transparent; stroke-dasharray: 4 4; }
 .ch-topology .node.off .title, .ch-topology .node.off .sub { fill: var(--muted); }
 .ch-topology .node.off circle.light { opacity: 0.4; }
+.ch-card .ch-shelf .access { display: none; }  /* the card is a glance: title and purpose; who can open it is in the drawer */

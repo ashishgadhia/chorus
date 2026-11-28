@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref } from "../domain/agents.js";
-import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled } from "../domain/projects.js";
+import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
 import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
@@ -90,6 +90,22 @@ export function consoleApi(ctx: Ctx): Router {
     const { enabled } = body(z.object({ enabled: z.boolean() }), req.body);
     const next = await setProjectEnabled(ctx, req.session!.me, p, enabled);
     res.json({ id: next._id, name: next.name, disabled: !!next.disabled });
+  }));
+  r.put("/projects/:name/brief", wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const { text } = body(z.object({ text: z.string() }), req.body);
+    const brief = await setBrief(ctx, req.session!.me, p, text);
+    res.json(briefView({ ...p, brief, briefHistory: [...(p.briefHistory ?? []), ...(p.brief ? [p.brief] : [])] }));
+  }));
+  r.post("/projects/:name/shelf", wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const item = await addShelfItem(ctx, req.session!.me, p, body(ShelfItemSchema, req.body));
+    res.status(201).json({ ...item, addedBy: item.addedBy.name });
+  }));
+  r.delete("/projects/:name/shelf/:id", wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    await removeShelfItem(ctx, req.session!.me, p, req.params.id);
+    res.json({ ok: true });
   }));
   r.post("/projects/:name/people", requireCreator, wrap(async (req, res) => {
     const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
