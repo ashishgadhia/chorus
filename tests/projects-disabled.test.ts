@@ -39,7 +39,12 @@ describe("a disabled project", () => {
 
   it("is marked on every console listing, and bench heard the switch", async () => {
     const projects = (await h.api(creator, "GET", "/projects")).body;
-    expect(projects.find((p: any) => p.name === "sandbox").disabled).toBe(true);
+    const sandbox = projects.find((p: any) => p.name === "sandbox");
+    expect(sandbox.disabled).toBe(true);
+    expect(typeof sandbox.disabledAt).toBe("string");
+    expect(sandbox.disabledBy).toBe((await h.api(creator, "GET", "/me")).body.name);
+    expect(sandbox).toMatchObject({ governance: { preset: "crawl" }, messages: 3, open: 1, held: 0 }); // the request and two "joined" notices: the definition the drawer shows
+    expect(typeof sandbox.createdAt).toBe("string");
     expect(projects.find((p: any) => p.name === "bench").disabled).toBe(false);
     const stats = (await h.api(creator, "GET", "/stats?hours=24")).body;
     expect(stats.projects.find((p: any) => p.name === "sandbox").disabled).toBe(true);

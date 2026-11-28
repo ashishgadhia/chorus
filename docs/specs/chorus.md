@@ -134,11 +134,11 @@ notice on bench.
 
 | View | Shows | Actions |
 | --- | --- | --- |
-| Dashboard | Status tiles, the topology (Chorus, projects, agents with lights), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | Drill into Messages by project or member |
+| Dashboard | Status tiles, the topology (Chorus, projects, agents with lights), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | A project's name opens its definition, its counts open its messages; an agent opens its messages |
 | Messages | The log by project, member, kind, status, priority, date, text; a thread drawer | Answer in thread, write (a directive, request, notice, answer), ack and done on the admin's own items |
 | Agents | The roster: state, owner, projects and lanes, last seen, open, quiet | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |
 | Governance | Approvals waiting for me, the policy per project, the verdict log | Approve or deny a hold, set a preset, edit rules and the reader's note |
-| Projects | Members and lanes, open counts, disabled state | Create, add and remove people, disable and enable |
+| Projects | Members and lanes, open counts, disabled state; a drawer per project (`#project=<name>`) with its definition: owner, created, policy, state, message counts, members | Create, add and remove people, disable and enable |
 | Invites | Pending with expiry; expired; cancelled | Cancel |
 | Dead letters | Escalated items, oldest first | Re-deliver, reassign, close with a resolution |
 | Settings | People (who is allowed, roles, names), intervals per priority, heartbeat, digest hour, invite days, bench-wide pause | Edit |

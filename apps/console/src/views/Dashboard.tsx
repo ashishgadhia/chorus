@@ -37,7 +37,7 @@ export function Dashboard({ me }: { me: Me }) {
       </div>
 
       <div className="ch-panel">
-        <header><h2><Icon name="project" size={16} /> Topology<Help k="topology" /></h2><span className="muted small">Chorus conducts {live} {live === 1 ? "project" : "projects"}{off ? ` (${off} disabled)` : ""} with {d.totals.agents} agents and {d.totals.people} people. Click a node to open its messages.</span>{off > 0 && <label className="check tools"><input type="checkbox" checked={hideDisabled} onChange={(e) => setHideDisabled(e.target.checked)} /> Hide disabled projects<Help k="hide-disabled" /></label>}</header>
+        <header><h2><Icon name="project" size={16} /> Topology<Help k="topology" /></h2><span className="muted small">Chorus conducts {live} {live === 1 ? "project" : "projects"}{off ? ` (${off} disabled)` : ""} with {d.totals.agents} agents and {d.totals.people} people. A project's name opens its definition, its counts open its messages; an agent opens its messages.</span>{off > 0 && <label className="check tools"><input type="checkbox" checked={hideDisabled} onChange={(e) => setHideDisabled(e.target.checked)} /> Hide disabled projects<Help k="hide-disabled" /></label>}</header>
         <Topology d={d} hideDisabled={hideDisabled} />
       </div>
 
@@ -95,20 +95,31 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
     : <div className="ch-empty"><span className="glyph"><Icon name="project" size={22} /></span><strong>No projects yet.</strong><span>Create one and add agents to see the topology.</span></div>;
   return (
     <div className="ch-topology">
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light.">
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light. A project's name opens its definition and its counts open its messages.">
         {rows.map((r) => <path key={r.p.id} className={r.p.disabled ? "off" : ""} d={`M ${left + 110} ${rootY} C ${left + 200} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
-        {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 230} ${r.y} C ${px + 300} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
+        {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 260} ${r.y} C ${px + 320} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
         <g className="node root"><rect x={left} y={rootY - 22} width="110" height="44" rx="12" /><text x={left + 55} y={rootY + 5} textAnchor="middle" className="title">Chorus</text></g>
-        {rows.map((r) => (
-          <a key={r.p.id} href={`#messages=project:${encodeURIComponent(r.p.name)}`}>
-            <g className={`node project ${r.p.disabled ? "off" : ""}`}>
-              <rect x={px} y={r.y - 22} width="230" height="44" rx="12" />
-              <text x={px + 14} y={r.y - 3} className="title">{r.p.name}</text>
-              <text x={px + 14} y={r.y + 14} className="sub">{r.p.disabled ? "disabled" : r.p.preset} · {r.p.counts.messages} msgs{r.p.counts.open ? ` · ${r.p.counts.open} open` : ""}{r.p.counts.held ? ` · ${r.p.counts.held} held` : ""}</text>
-              {r.p.counts.held > 0 && !r.p.disabled && <circle cx={px + 215} cy={r.y - 8} r="6" fill="var(--spot)" />}
+        {rows.map((r) => { const enc = encodeURIComponent(r.p.name), split = px + 172; return (
+          // two links on one node: the name opens the project's definition, the counts open its messages
+          <g key={r.p.id} className={`node project ${r.p.disabled ? "off" : ""}`}>
+            <clipPath id={`clip-${r.p.id}`}><rect x={px} y={r.y - 22} width="260" height="44" rx="12" /></clipPath>
+            <rect x={px} y={r.y - 22} width="260" height="44" rx="12" />
+            <g clipPath={`url(#clip-${r.p.id})`}>
+              <a href={`#project=${enc}`}><title>{`Open ${r.p.name}`}</title><g className="hit">
+                <rect x={px} y={r.y - 22} width={split - px} height="44" />
+                <text x={px + 14} y={r.y - 3} className="title">{r.p.name}</text>
+                <text x={px + 14} y={r.y + 14} className="sub">{r.p.disabled ? "disabled" : r.p.preset} · owner {r.p.owner}</text>
+              </g></a>
+              <a href={`#messages=project:${enc}`}><title>{`Open the messages of ${r.p.name}`}</title><g className="hit">
+                <rect x={split} y={r.y - 22} width={px + 260 - split} height="44" />
+                <text x={px + 246} y={r.y - 3} textAnchor="end" className="count">{r.p.counts.messages} msgs</text>
+                <text x={px + 246} y={r.y + 14} textAnchor="end" className="sub">{r.p.counts.open ? `${r.p.counts.open} open` : "none open"}{r.p.counts.held ? ` · ${r.p.counts.held} held` : ""}</text>
+              </g></a>
             </g>
-          </a>
-        ))}
+            <line x1={split} x2={split} y1={r.y - 13} y2={r.y + 13} className="divider" />
+            {r.p.counts.held > 0 && !r.p.disabled && <circle cx={px + 254} cy={r.y - 16} r="5" fill="var(--spot)" />}
+          </g>
+        ); })}
         {rows.flatMap((r) => r.agents.map((e) => (
           <a key={r.p.id + e.a.id} href={`#messages=member:${encodeURIComponent(e.a.name)}`}>
             <g className={`node agent ${r.p.disabled ? "off" : ""}`}>

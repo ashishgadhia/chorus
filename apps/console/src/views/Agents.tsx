@@ -33,7 +33,7 @@ export function Agents({ me }: { me: Me }) {
               <td><span className="who"><Avatar name={a.name} kind="agent" size={26} /><strong>{a.name}</strong></span></td>
               <td><span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" ? <span className="dot" /> : <Icon name={STATE_ICON[a.state]} size={11} />}{a.state}</span>{a.quiet && <span className="pill st-quiet"><Icon name="quiet" size={11} />quiet</span>}</td>
               <td>{a.owner && <span className="who"><Avatar name={a.owner.name} size={22} />{a.owner.name}</span>}</td>
-              <td>{a.projects.filter((p) => p.name !== "bench").map((p) => <span key={p.id} className="pill"><Icon name="project" size={11} />{p.name}{p.lane ? ` · ${p.lane}` : ""}</span>)}</td>
+              <td>{a.projects.filter((p) => p.name !== "bench").map((p) => <a key={p.id} className="pill" href={`#project=${encodeURIComponent(p.name)}`} onClick={(e) => e.stopPropagation()} title={`Open ${p.name}`}><Icon name="project" size={11} />{p.name}{p.lane ? ` · ${p.lane}` : ""}</a>)}</td>
               <td className="muted">{ago(a.lastSeen)}</td>
               <td>{a.open ? <span className="pill st-open">{a.open}</span> : <span className="faint">0</span>}</td>
               <td className="muted">{a.introduction ? `${a.introduction.model} · ${a.introduction.runtime}` : a.invite ? `invite expires ${fmt(a.invite.expiresAt)}` : ""}</td>
@@ -79,7 +79,7 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
           <dt><Icon name="pulse" size={13} />Last seen</dt><dd>{a.lastSeen ? `${fmt(a.lastSeen)} (${ago(a.lastSeen)})` : "never"}</dd>
           <dt><Icon name="inbox" size={13} />Open items</dt><dd>{a.open}</dd>
           {a.introduction && <><dt>Model</dt><dd>{a.introduction.model}</dd><dt>Runtime</dt><dd>{a.introduction.runtime}</dd><dt>Can</dt><dd>{a.introduction.capabilities.join(", ") || "—"}</dd><dt>Woken</dt><dd>{a.introduction.wake.kind === "push" ? `push to ${a.introduction.wake.address}` : "reads at session start"}</dd>{a.introduction.about && <><dt>About</dt><dd>{a.introduction.about}</dd></>}</>}
-          <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className="pill">{p.name}{p.lane ? ` · ${p.lane}` : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
+          <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className="pill"><a href={`#project=${encodeURIComponent(p.name)}`} title={`Open ${p.name}`}>{p.name}</a>{p.lane ? ` · ${p.lane}` : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
         </dl>
         <h3>Actions<Help k="pause" /></h3>
         <div className="ch-actions">

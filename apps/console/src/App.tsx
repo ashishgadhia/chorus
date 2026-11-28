@@ -1,5 +1,5 @@
 // The console: sign-in, a band with the mark and the views, hash routing (#messages, #agents, #projects, #invites,
-// #dead-letters, #settings, and #m=<id> to open a thread), a theme toggle. Every view reads the same API the agents'
+// #dead-letters, #settings, #m=<id> to open a thread, #project=<name> to open a project), a theme toggle. Every view reads the same API the agents'
 // actions write to.
 import { useEffect, useState } from "react";
 import { api, useResource, type Me, type MessageView } from "./api";
@@ -17,16 +17,17 @@ const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "in
 type View = (typeof VIEWS)[number][0];
 
 type Filter = { project?: string; member?: string };
-function parseHash(): { view: View; thread: string | null; filter: Filter; key: string } {
+function parseHash(): { view: View; thread: string | null; project: string | null; filter: Filter; key: string } {
   const h = location.hash.replace(/^#/, "");
-  if (h.startsWith("m=")) return { view: "messages", thread: h.slice(2), filter: {}, key: h };
+  if (h.startsWith("m=")) return { view: "messages", thread: h.slice(2), project: null, filter: {}, key: h };
+  if (h.startsWith("project=")) return { view: "projects", thread: null, project: decodeURIComponent(h.slice(8)), filter: {}, key: h };
   if (h.startsWith("messages=")) { // a drill-down from the dashboard: messages=project:name or messages=member:name
     const filter: Filter = {};
     for (const part of h.slice(9).split(",")) { const [k, v] = part.split(":"); if ((k === "project" || k === "member") && v) filter[k] = decodeURIComponent(v); }
-    return { view: "messages", thread: null, filter, key: h };
+    return { view: "messages", thread: null, project: null, filter, key: h };
   }
   const v = VIEWS.find(([k]) => k === h)?.[0] ?? "dashboard";
-  return { view: v, thread: null, filter: {}, key: h };
+  return { view: v, thread: null, project: null, filter: {}, key: h };
 }
 
 function useTheme() {
@@ -69,7 +70,7 @@ export function App() {
         {route.view === "messages" && <Messages key={route.key} me={me.data} thread={route.thread} initial={route.filter} />}
         {route.view === "governance" && <Governance me={me.data} />}
         {route.view === "agents" && <Agents me={me.data} />}
-        {route.view === "projects" && <Projects me={me.data} />}
+        {route.view === "projects" && <Projects key={route.key} me={me.data} open={route.project} />}
         {route.view === "invites" && <Invites me={me.data} />}
         {route.view === "dead-letters" && <DeadLetters me={me.data} />}
         {route.view === "settings" && <SettingsView me={me.data} />}

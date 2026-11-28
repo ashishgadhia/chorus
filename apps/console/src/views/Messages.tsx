@@ -43,7 +43,7 @@ export function Messages({ me, thread, initial }: { me: Me; thread: string | nul
           {log.data?.map((m) => (
             <tr key={m.id} className={m.system ? "system" : ""} onClick={() => setOpen(m.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(m.id)}>
               <td className="k"><strong>{fmt(m.createdAt)}</strong><br />{m.id}</td>
-              <td>{m.project}</td>
+              <td><a href={`#project=${encodeURIComponent(m.project)}`} onClick={(e) => e.stopPropagation()} title={`Open ${m.project}`}>{m.project}</a></td>
               <td><span className="who"><Avatar name={m.from} kind={m.fromKind} size={22} />{m.from}</span></td>
               <td>{m.to.join(", ")}</td>
               <td><span className={`pill kind-${m.kind}`}><Icon name={KIND_ICON[m.kind] ?? "mail"} size={12} />{m.kind}</span></td>

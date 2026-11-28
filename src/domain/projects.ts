@@ -123,8 +123,10 @@ export async function listProjects(ctx: Ctx) {
     const owner = await ctx.store.people.findOne({ _id: p.ownerId });
     const open = await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { doneAt: null, held: { $ne: true } } } });
     const held = await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } });
+    const messages = await ctx.store.messages.countDocuments({ projectId: p._id });
+    const disabledBy = p.disabledBy ? (await ctx.store.people.findOne({ _id: p.disabledBy }))?.name ?? null : null;
     const g = governanceOf(p);
-    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, disabled: !!p.disabled, open, held,
+    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, disabled: !!p.disabled, disabledAt: p.disabledAt ?? null, disabledBy, createdAt: p.createdAt, open, held, messages,
       governance: { preset: g.preset, catalog: g.catalog, rules: g.rules, note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: g.updatedBy },
       agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "" })),
       people: people.map((h) => ({ id: h._id, name: h.name, email: h.email, admin: h.admin })) });

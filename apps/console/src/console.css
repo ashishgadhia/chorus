@@ -121,6 +121,15 @@ button.x:hover { color: var(--danger); }
 .ch-topology .node.root rect { fill: var(--spot-soft); stroke: var(--spot); }
 .ch-topology .node.root .title { fill: var(--spot); font-family: var(--font-display); font-size: 16px; font-weight: 600; }
 .ch-topology a:hover .node rect { stroke: var(--spot); }
+.ch-topology .node.project:hover > rect { stroke: var(--spot); }
+.ch-topology .hit rect { fill: transparent; stroke: none; transition: fill 120ms; }
+.ch-topology a:hover .hit rect { fill: var(--spot-soft); }
+.ch-topology .divider { stroke: var(--line-strong); }
+.ch-topology .node .count { fill: var(--fg); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ch-topology .node.off .count { fill: var(--muted); }
+.ch-card header h2 a { color: inherit; }
+a.pill { text-decoration: none; }
+a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 .ch-topology .node .title { fill: var(--fg); font-size: 13px; font-weight: 600; }
 .ch-topology .node .sub, .ch-topology text.sub { fill: var(--muted); font-size: 11px; }
 .ch-topology circle.light { stroke: none; }
@@ -147,7 +156,7 @@ button.x:hover { color: var(--danger); }
 
 /* filters and inputs */
 .ch-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-.ch-filters input, .ch-filters select, .ch-actions input, .ch-actions textarea, .ch-form input, .ch-form select, .ch-form textarea, .ch-table.compact input { font: inherit; padding: 0.5rem 0.7rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); min-width: 0; transition: border-color 120ms; }
+.ch-filters input, .ch-filters select, .ch-actions input, .ch-actions select, .ch-actions textarea, .ch-form input, .ch-form select, .ch-form textarea, .ch-table.compact input { font: inherit; padding: 0.5rem 0.7rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); min-width: 0; transition: border-color 120ms; }
 .ch-filters input:hover, .ch-filters select:hover, .ch-form input:hover, .ch-form select:hover, .ch-form textarea:hover { border-color: var(--faint); }
 .ch-filters input::placeholder, .ch-form input::placeholder, .ch-form textarea::placeholder { color: var(--faint); }
 .check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.88rem; color: var(--muted); }
@@ -203,10 +212,10 @@ button.x:hover { color: var(--danger); }
 .ch-card.paused { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
 .ch-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .ch-card header h2 { display: inline-flex; align-items: center; gap: 0.5rem; }
-.ch-card .cardicon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--violet-soft); color: var(--violet); flex: 0 0 auto; }
-.ch-card .cardicon.spot { background: var(--spot-soft); color: var(--spot); }
-.ch-card .cardicon.signal { background: var(--signal-soft); color: var(--signal); }
-.ch-card .cardicon.danger { background: var(--danger-soft); color: var(--danger); }
+.cardicon { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--violet-soft); color: var(--violet); flex: 0 0 auto; }
+.cardicon.spot { background: var(--spot-soft); color: var(--spot); }
+.cardicon.signal { background: var(--signal-soft); color: var(--signal); }
+.cardicon.danger { background: var(--danger-soft); color: var(--danger); }
 .ch-card .body { white-space: pre-wrap; }
 .ch-card select, .ch-card input { font: inherit; padding: 0.45rem 0.65rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); min-width: 0; }
 .ch-card .stat { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }

@@ -82,6 +82,10 @@ await page.evaluate(() => { const box = document.querySelector(".ch-panel header
 await page.click(".ch-panel header .ch-help"); await settle(400);
 console.log("help popover:", await page.evaluate(() => document.querySelector(".ch-help-pop strong")?.textContent), "|", await page.evaluate(() => document.querySelectorAll(".ch-help").length), "help marks on the dashboard");
 await page.screenshot({ path: `${OUT}/console-help.png` });
+// a project's definition: the drawer the topology's name link lands on
+await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
+console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")));
+await page.screenshot({ path: `${OUT}/console-project-drawer.png` });
 await page.goto(`${BASE}/console#governance`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Policies"))?.click(); }); await settle(500);
 await page.screenshot({ path: `${OUT}/console-governance-policies.png`, fullPage: true });
