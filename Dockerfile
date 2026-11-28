@@ -19,6 +19,7 @@ RUN npm ci --omit=dev --ignore-scripts --workspaces=false && npm cache clean --f
 COPY --from=build /app/src src
 COPY --from=build /app/tsconfig.json ./
 COPY --from=build /app/apps/console/dist apps/console/dist
+COPY package package
 USER node
 EXPOSE 3200
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:3200/health || exit 1
