@@ -99,27 +99,33 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
     <div className="ch-topology">
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light. A project's name opens its definition and its counts open its messages.">
         {rows.map((r) => <path key={r.p.id} className={r.p.disabled ? "off" : ""} d={`M ${left + 110} ${rootY} C ${left + 200} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
-        {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 260} ${r.y} C ${px + 320} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
+        {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 280} ${r.y} C ${px + 340} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
         <g className="node root"><rect x={left} y={rootY - 22} width="110" height="44" rx="12" /><text x={left + 55} y={rootY + 5} textAnchor="middle" className="title">Chorus</text></g>
-        {rows.map((r) => { const enc = encodeURIComponent(r.p.name), split = px + 172; return (
-          // two links on one node: the name opens the project's definition, the counts open its messages
+        {rows.map((r) => {
+          // two links on one node: the name opens the project's definition, the counts open its messages; the preset
+          // (or "disabled") is a small pill on the name line, and the owner has the second line to itself
+          const enc = encodeURIComponent(r.p.name), nodeW = 280, split = px + 190;
+          const tag = r.p.disabled ? "disabled" : r.p.preset, tagW = tag.length * 6 + 14, tagX = split - 8 - tagW;
+          const owner = `owner ${r.p.owner}`, ownerLine = owner.length > 27 ? owner.slice(0, 26) + "…" : owner;
+          return (
           <g key={r.p.id} className={`node project ${r.p.disabled ? "off" : ""}`}>
-            <clipPath id={`clip-${r.p.id}`}><rect x={px} y={r.y - 22} width="260" height="44" rx="12" /></clipPath>
-            <rect x={px} y={r.y - 22} width="260" height="44" rx="12" />
+            <clipPath id={`clip-${r.p.id}`}><rect x={px} y={r.y - 22} width={nodeW} height="44" rx="12" /></clipPath>
+            <rect x={px} y={r.y - 22} width={nodeW} height="44" rx="12" />
             <g clipPath={`url(#clip-${r.p.id})`}>
               <a href={`#project=${enc}`}><title>{`Open ${r.p.name}`}</title><g className="hit">
                 <rect x={px} y={r.y - 22} width={split - px} height="44" />
                 <text x={px + 14} y={r.y - 3} className="title">{r.p.name}</text>
-                <text x={px + 14} y={r.y + 14} className="sub">{r.p.disabled ? "disabled" : r.p.preset} · owner {r.p.owner}</text>
+                <g className={`tag ${r.p.disabled ? "off" : r.p.preset}`}><rect x={tagX} y={r.y - 16} width={tagW} height="16" rx="8" /><text x={tagX + tagW / 2} y={r.y - 4.5} textAnchor="middle">{tag}</text></g>
+                <text x={px + 14} y={r.y + 14} className="sub"><title>{owner}</title>{ownerLine}</text>
               </g></a>
               <a href={`#messages=project:${enc}`}><title>{`Open the messages of ${r.p.name}`}</title><g className="hit">
-                <rect x={split} y={r.y - 22} width={px + 260 - split} height="44" />
-                <text x={px + 246} y={r.y - 3} textAnchor="end" className="count">{r.p.counts.messages} msgs</text>
-                <text x={px + 246} y={r.y + 14} textAnchor="end" className="sub">{r.p.counts.open ? `${r.p.counts.open} open` : "none open"}{r.p.counts.held ? ` · ${r.p.counts.held} held` : ""}</text>
+                <rect x={split} y={r.y - 22} width={px + nodeW - split} height="44" />
+                <text x={px + nodeW - 14} y={r.y - 3} textAnchor="end" className="count">{r.p.counts.messages} msgs</text>
+                <text x={px + nodeW - 14} y={r.y + 14} textAnchor="end" className="sub">{r.p.counts.open ? `${r.p.counts.open} open` : "none open"}{r.p.counts.held ? ` · ${r.p.counts.held} held` : ""}</text>
               </g></a>
             </g>
             <line x1={split} x2={split} y1={r.y - 13} y2={r.y + 13} className="divider" />
-            {r.p.counts.held > 0 && !r.p.disabled && <circle cx={px + 254} cy={r.y - 16} r="5" fill="var(--spot)" />}
+            {r.p.counts.held > 0 && !r.p.disabled && <circle cx={px + nodeW - 6} cy={r.y - 16} r="5" fill="var(--spot)" />}
           </g>
         ); })}
         {rows.flatMap((r) => r.agents.map((e) => (

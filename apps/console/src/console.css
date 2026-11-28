@@ -127,6 +127,13 @@ button.x:hover { color: var(--danger); }
 .ch-topology .hit rect { fill: transparent; stroke: none; transition: fill 120ms; }
 .ch-topology a:hover .hit rect { fill: var(--spot-soft); }
 .ch-topology .divider { stroke: var(--line-strong); }
+.ch-topology .tag rect { fill: var(--raised); stroke: var(--line-strong); stroke-width: 1; }
+.ch-topology .tag text { fill: var(--muted); font-family: var(--font-mono); font-size: 9.5px; }
+.ch-topology .tag.crawl rect { fill: var(--danger-soft); stroke: none; } .ch-topology .tag.crawl text { fill: var(--danger); }
+.ch-topology .tag.walk rect { fill: var(--spot-soft); stroke: none; } .ch-topology .tag.walk text { fill: var(--spot); }
+.ch-topology .tag.run rect { fill: var(--signal-soft); stroke: none; } .ch-topology .tag.run text { fill: var(--signal); }
+.ch-topology .tag.custom rect { fill: var(--violet-soft); stroke: none; } .ch-topology .tag.custom text { fill: var(--violet); }
+.ch-topology .tag.off rect { fill: transparent; stroke: var(--faint); stroke-dasharray: 3 2; } .ch-topology .tag.off text { fill: var(--muted); }
 .ch-topology .node .count { fill: var(--fg); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ch-topology .node.off .count { fill: var(--muted); }
 .ch-card header h2 a { color: inherit; }
