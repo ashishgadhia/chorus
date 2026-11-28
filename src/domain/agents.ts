@@ -264,9 +264,10 @@ export async function rekey(ctx: Ctx, by: MemberRef, agent: AgentDoc): Promise<{
 export async function updateAgent(ctx: Ctx, by: MemberRef, agent: AgentDoc, patch: { name?: string; ownerEmail?: string }): Promise<AgentDoc> {
   const set: Partial<AgentDoc> = {};
   const notes: string[] = [];
-  if (patch.name && nameKey(patch.name) !== agent.nameKey) {
+  if (patch.name && patch.name.trim() !== agent.name) {
     if (!AGENT_NAME.test(patch.name)) throw new ChorusError(400, "bad name", "bad_name");
-    if (await agentByName(ctx, patch.name)) throw new ChorusError(409, `an agent named ${patch.name} exists`, "duplicate");
+    const sameKey = nameKey(patch.name) === agent.nameKey; // a change of case only: the same record, a new spelling
+    if (!sameKey && await agentByName(ctx, patch.name)) throw new ChorusError(409, `an agent named ${patch.name} exists`, "duplicate");
     set.name = patch.name.trim(); set.nameKey = nameKey(patch.name);
     notes.push(`${agent.name} is now named ${set.name}`);
   }
