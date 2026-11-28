@@ -207,7 +207,23 @@ a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 
 /* cards */
 .ch-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: 1rem; }
-.ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem 1.15rem; display: grid; gap: 0.6rem; align-content: start; min-width: 0; position: relative; transition: border-color 120ms, transform 120ms; }
+.ch-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem 1.15rem; display: flex; flex-direction: column; align-items: stretch; gap: 0.6rem; min-width: 0; position: relative; transition: border-color 120ms, transform 120ms; }
+.ch-card > .foot, .ch-drawer .foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+.ch-card > .foot { margin-top: auto; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.ch-onoff { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+.ch-onoff .ch-help { margin-left: 0; }
+.ch-addgroup { display: inline-flex; align-items: stretch; min-width: 0; max-width: 100%; }
+.ch-addgroup select { border-radius: var(--radius-sm) 0 0 var(--radius-sm); min-width: 11rem; max-width: 13rem; height: 36px; padding-top: 0; padding-bottom: 0; }
+.ch-addgroup .iconbtn { width: 36px; height: 36px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border: 1px solid var(--line-strong); border-left: 0; background: var(--raised); color: var(--fg); }
+.ch-addgroup .iconbtn:disabled { color: var(--faint); cursor: default; }
+.ch-switch { display: inline-flex; align-items: center; gap: 0.45rem; background: none; border: 0; padding: 0; font: inherit; font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); cursor: pointer; }
+.ch-switch .knob { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); transition: background 120ms, box-shadow 120ms; flex: 0 0 auto; }
+.ch-switch .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 999px; background: var(--muted); transition: transform 120ms, background 120ms; }
+.ch-switch.on .knob { background: var(--signal-soft); box-shadow: inset 0 0 0 1px var(--signal); }
+.ch-switch.on .knob::after { transform: translateX(14px); background: var(--signal); }
+.ch-switch.on .word { color: var(--signal); }
+.ch-switch:hover .knob { box-shadow: inset 0 0 0 1px var(--spot); }
+.ch-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 999px; }
 .ch-card:hover { border-color: var(--line-strong); }
 .ch-card.paused { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
 .ch-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -221,7 +237,9 @@ a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 .ch-card .stat { display: flex; gap: 1.2rem; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
 .ch-card .stat strong { color: var(--fg); font-weight: 600; }
 .ch-members { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.35rem; font-size: 0.9rem; }
-.ch-members li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.ch-members li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; min-width: 0; }
+.ch-members li > .faint, .ch-members li > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-members li > .pill, .ch-members li > .ch-avatar, .ch-members li > button.x, .ch-members li > a, .ch-members li > .light { flex: 0 0 auto; }
 .ch-notice { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); width: min(680px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--spot); border-radius: var(--radius); padding: 1rem 1.1rem; box-shadow: var(--shadow); display: grid; gap: 0.6rem; z-index: 30; }
 
 /* sign-in */

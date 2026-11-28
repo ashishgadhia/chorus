@@ -33,19 +33,12 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
             <h3>Agents<Help k="members" /></h3>
             <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.lane && <span className="muted"><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>
             <h3>People</h3>
-            <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint">{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={act(() => api("DELETE", `/projects/${p.name}/people/${h.id}`))}>×</button>}</li>)}</ul>
+            <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={act(() => api("DELETE", `/projects/${p.name}/people/${h.id}`))}>×</button>}</li>)}</ul>
             {me.creator && !p.builtIn && (
-              <>
-                <div className="row">
-                  <select value={addPerson[p.name] ?? ""} onChange={(e) => setAddPerson({ ...addPerson, [p.name]: e.target.value })} aria-label="Add a person"><option value="">Add a person…</option>{people.data?.filter((h) => !p.people.some((x) => x.id === h.id)).map((h) => <option key={h.id} value={h.email}>{h.name}</option>)}</select>
-                  <button className="btn secondary" disabled={!addPerson[p.name]} onClick={act(async () => { await api("POST", `/projects/${p.name}/people`, { email: addPerson[p.name] }); setAddPerson({ ...addPerson, [p.name]: "" }); })}><Icon name="plus" size={14} />Add</button>
-                </div>
-                <div className="row">
-                  <button className={`btn ${p.disabled ? "" : "ghost"}`} onClick={act(() => api("POST", `/projects/${p.name}/enabled`, { enabled: !!p.disabled }))}><Icon name={p.disabled ? "play" : "pause"} size={14} />{p.disabled ? "Enable" : "Disable"}</button>
-                  <Help k="disabled" />
-                  <span className="muted small">{p.disabled ? "takes no new messages until enabled" : "disable to stop every message here, keeping the record"}</span>
-                </div>
-              </>
+              <div className="foot">
+                <AddPerson people={people.data ?? []} project={p} value={addPerson[p.name] ?? ""} onChange={(v) => setAddPerson({ ...addPerson, [p.name]: v })} onAdd={act(async () => { await api("POST", `/projects/${p.name}/people`, { email: addPerson[p.name] }); setAddPerson({ ...addPerson, [p.name]: "" }); })} />
+                <span className="ch-onoff"><Help k="disabled" /><Switch on={!p.disabled} label={`${p.name}: on or off`} onChange={(on) => act(() => api("POST", `/projects/${p.name}/enabled`, { enabled: on }))()} /></span>
+              </div>
             )}
           </article>
         ))}
@@ -65,6 +58,21 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
       {selected && <ProjectDrawer p={selected} me={me} people={people.data ?? []} onClose={() => { location.hash = "projects"; }} onChanged={projects.reload} />}
     </section>
   );
+}
+
+/** A compact select with a plus: the people not yet in the project. */
+function AddPerson({ people, project, value, onChange, onAdd }: { people: Person[]; project: ProjectView; value: string; onChange: (v: string) => void; onAdd: () => Promise<void> }) {
+  return (
+    <span className="ch-addgroup">
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={`Add a person to ${project.name}`}><option value="">Add a person…</option>{people.filter((h) => !project.people.some((x) => x.id === h.id)).map((h) => <option key={h.id} value={h.email}>{h.name}</option>)}</select>
+      <button type="button" className="iconbtn" aria-label="Add" title="Add" disabled={!value} onClick={onAdd}><Icon name="plus" size={14} /></button>
+    </span>
+  );
+}
+
+/** On or off, as a switch: the knob and the word. */
+function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} className={`ch-switch ${on ? "on" : ""}`} onClick={() => onChange(!on)}><span className="knob" /><span className="word">{on ? "on" : "off"}</span></button>;
 }
 
 /** The project's definition: who it answers to, what its policy allows, whether it is on, who hears it; the creator's switches. */
@@ -89,21 +97,15 @@ function ProjectDrawer({ p, me, people, onClose, onChanged }: { p: ProjectView; 
         <h3>Agents<Help k="members" /></h3>
         <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.lane && <span className="muted"><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>
         <h3>People</h3>
-        <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint">{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={act(() => api("DELETE", `/projects/${p.name}/people/${h.id}`))}>×</button>}</li>)}</ul>
+        <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={act(() => api("DELETE", `/projects/${p.name}/people/${h.id}`))}>×</button>}</li>)}</ul>
         {me.creator && !p.builtIn && (
           <>
             <h3>Actions</h3>
-            <div className="ch-actions">
-              <div className="row">
-                <select value={addPerson} onChange={(e) => setAddPerson(e.target.value)} aria-label="Add a person"><option value="">Add a person…</option>{people.filter((h) => !p.people.some((x) => x.id === h.id)).map((h) => <option key={h.id} value={h.email}>{h.name}</option>)}</select>
-                <button className="btn secondary" disabled={!addPerson} onClick={act(async () => { await api("POST", `/projects/${p.name}/people`, { email: addPerson }); setAddPerson(""); })}><Icon name="plus" size={14} />Add</button>
-              </div>
-              <div className="row">
-                <button className={`btn ${p.disabled ? "" : "ghost"}`} onClick={act(() => api("POST", `/projects/${p.name}/enabled`, { enabled: !!p.disabled }))}><Icon name={p.disabled ? "play" : "pause"} size={14} />{p.disabled ? "Enable" : "Disable"}</button>
-                <span className="muted small">{p.disabled ? "messages flow again, and bench is told" : "stops every message here, keeping the record"}</span>
-              </div>
-              {err && <p className="err">{err}</p>}
+            <div className="foot">
+              <AddPerson people={people} project={p} value={addPerson} onChange={setAddPerson} onAdd={act(async () => { await api("POST", `/projects/${p.name}/people`, { email: addPerson }); setAddPerson(""); })} />
+              <span className="ch-onoff"><Help k="disabled" /><Switch on={!p.disabled} label={`${p.name}: on or off`} onChange={(on) => act(() => api("POST", `/projects/${p.name}/enabled`, { enabled: on }))()} /></span>
             </div>
+            {err && <p className="err">{err}</p>}
           </>
         )}
       </aside>
