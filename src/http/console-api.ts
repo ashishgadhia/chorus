@@ -9,6 +9,9 @@ import { createProject, listProjects, projectByName, addMember, removeMember, up
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
 import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
+import { usageSummary } from "../domain/usage.js";
+import { onboardingState } from "../domain/onboarding.js";
+import { CONNECTOR_VERSION } from "../connector.js";
 import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, type MemberRef } from "../domain/types.js";
 import { systemNotice } from "../domain/messages.js";
 
@@ -163,8 +166,8 @@ export function consoleApi(ctx: Ctx): Router {
     const openByAgent = new Map<string, number>();
     for (const a of agents) openByAgent.set(a._id, await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { id: a._id, kind: "agent", ackedAt: null, deliveredAt: { $ne: null } } } }));
     const light = (a: typeof agents[number]) => a.state === "active" ? (a.lastSeen && now.getTime() - a.lastSeen.getTime() <= settings.heartbeatMinutes * 60000 ? "green" : "yellow") : a.state === "paused" || a.state === "revoked" ? "red" : "grey";
-    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null,
-      projects: memberships.filter((m) => m.memberId === a._id).map((m) => ({ id: m.projectId, name: projects.find((p) => p._id === m.projectId)?.name ?? "", lane: m.lane })) }));
+    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null, client: a.client?.version ?? null,
+      projects: memberships.filter((m) => m.memberId === a._id).map((m) => ({ id: m.projectId, name: projects.find((p) => p._id === m.projectId)?.name ?? "", lane: m.lane, onboarding: onboardingState(m) })) }));
     const projectViews = [];
     for (const p of projects) {
       const ms = memberships.filter((m) => m.projectId === p._id);
@@ -189,7 +192,7 @@ export function consoleApi(ctx: Ctx): Router {
     const lights = { green: 0, yellow: 0, red: 0, grey: 0 } as Record<string, number>;
     for (const a of agentViews) lights[a.light]++;
     res.json({ now: now.toISOString(), hours: q.hours, bucketMs, agents: agentViews, projects: projectViews, series, busiest: [...senders.values()].sort((a, b) => b.count - a.count).slice(0, 8),
-      totals: { agents: agents.length, ...lights, people: people.length, messages: recent.length, conversation: recent.filter((m) => !m.system).length, held, deadLetters: dead, refused: recent.filter((m) => m.governance?.verdict === "refuse").length, benchPaused: settings.benchPaused } });
+      totals: { agents: agents.length, ...lights, people: people.length, messages: recent.length, conversation: recent.filter((m) => !m.system).length, held, deadLetters: dead, refused: recent.filter((m) => m.governance?.verdict === "refuse").length, benchPaused: settings.benchPaused, usage: (await usageSummary(ctx, { days: 7 })).totals, connector: { version: CONNECTOR_VERSION, floor: settings.connectorFloor } } });
   }));
 
   r.get("/people", wrap(async (_req, res) => {
@@ -259,11 +262,18 @@ export function consoleApi(ctx: Ctx): Router {
     res.json({ ok: true });
   }));
 
-  r.get("/settings", wrap(async (_req, res) => { res.json(await getSettings(ctx)); }));
+  r.get("/usage", wrap(async (req, res) => {
+    const q = body(z.object({ days: z.coerce.number().int().min(1).max(365).default(30) }), req.query);
+    res.json({ ...(await usageSummary(ctx, { days: q.days })), connector: { version: CONNECTOR_VERSION, floor: (await getSettings(ctx)).connectorFloor } });
+  }));
+  r.get("/settings", wrap(async (_req, res) => { res.json({ ...(await getSettings(ctx)), connectorVersion: CONNECTOR_VERSION }); }));
   r.patch("/settings", wrap(async (req, res) => {
     const patch = body(SettingsPatchSchema, req.body);
     const next = await updateSettings(ctx, patch);
-    await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${req.session!.me.name} changed settings: ${Object.keys(patch).join(", ")}${patch.benchPaused !== undefined ? (patch.benchPaused ? " (the bench is paused: nothing is delivered to any agent)" : " (the bench is unpaused)") : ""}.`, { priority: patch.benchPaused !== undefined ? "today" : "whenever" });
+    const who = req.session!.me.name;
+    if (patch.connectorFloor !== undefined) await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${who} set the connector floor to v${patch.connectorFloor} (current v${CONNECTOR_VERSION}): an agent below it can read but not write until it installs the current package.`, { priority: "today" });
+    else if (patch.pricing !== undefined) await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${who} updated the pricing table (${Object.keys(patch.pricing).length} models); estimated costs on Usage use it from now on.`, { priority: "whenever" });
+    else await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${who} changed settings: ${Object.keys(patch).join(", ")}${patch.benchPaused !== undefined ? (patch.benchPaused ? " (the bench is paused: nothing is delivered to any agent)" : " (the bench is unpaused)") : ""}.`, { priority: patch.benchPaused !== undefined ? "today" : "whenever" });
     res.json(next);
   }));
 

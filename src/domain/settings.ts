@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { Ctx } from "./context.js";
-import { DEFAULT_SETTINGS, PRIORITIES, type SettingsDoc } from "./types.js";
+import { DEFAULT_SETTINGS, DEFAULT_PRICING, PRIORITIES, type SettingsDoc } from "./types.js";
 
 export async function getSettings(ctx: Ctx): Promise<SettingsDoc> {
   const found = await ctx.store.settings.findOne({ _id: "settings" });
-  if (found) return found;
+  if (found) return { ...structuredClone(DEFAULT_SETTINGS), ...found } as SettingsDoc; // records from before a setting existed take its default
   const doc: SettingsDoc = { _id: "settings", ...structuredClone(DEFAULT_SETTINGS), updatedAt: ctx.now() };
   await ctx.store.settings.updateOne({ _id: "settings" }, { $setOnInsert: doc }, { upsert: true });
   return (await ctx.store.settings.findOne({ _id: "settings" }))!;
@@ -17,6 +17,8 @@ export const SettingsPatchSchema = z.object({
   digestHour: z.number().int().min(0).max(23).optional(),
   benchPaused: z.boolean().optional(),
   inviteDays: z.number().int().min(1).max(60).optional(),
+  connectorFloor: z.number().int().min(0).max(1000).optional(),
+  pricing: z.record(z.string().min(1).max(80), z.object({ input: z.number().min(0), output: z.number().min(0), cacheRead: z.number().min(0), cacheWrite: z.number().min(0), cacheWrite1h: z.number().min(0) })).optional(),
 });
 export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;
 
@@ -29,6 +31,8 @@ export async function updateSettings(ctx: Ctx, patch: SettingsPatch): Promise<Se
     digestHour: patch.digestHour ?? current.digestHour,
     benchPaused: patch.benchPaused ?? current.benchPaused,
     inviteDays: patch.inviteDays ?? current.inviteDays,
+    connectorFloor: patch.connectorFloor ?? current.connectorFloor ?? 0,
+    pricing: patch.pricing ?? current.pricing ?? DEFAULT_PRICING,
     updatedAt: ctx.now(),
   };
   await ctx.store.settings.replaceOne({ _id: "settings" }, next, { upsert: true });

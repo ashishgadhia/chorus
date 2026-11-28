@@ -2,12 +2,15 @@
 import { z } from "zod";
 import type { Ctx } from "./context.js";
 import { newId, newToken, sha256, nameKey } from "./context.js";
-import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc } from "./types.js";
+import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo } from "./types.js";
 import { projectByName, addMember, releaseOpenItems, projectsOf, governanceOf, laneOf } from "./projects.js";
 import { policyForLane } from "./governance.js";
 import { systemNotice, directory } from "./messages.js";
 import { getSettings } from "./settings.js";
 import { RULES_TEXT } from "../rules.js";
+import { CONNECTOR_VERSION, installLines } from "../connector.js";
+import { welcome, onboardingState } from "./onboarding.js";
+import { ZONE } from "./clock.js";
 
 const AGENT_NAME = /^[A-Za-z][A-Za-z0-9 _-]{1,39}$/;
 
@@ -110,6 +113,9 @@ export interface WelcomePacket {
   projects: Awaited<ReturnType<typeof directory>>;
   policies: Array<{ project: string; lane: string } & ReturnType<typeof policyForLane>>;
   heartbeat: { everyMinutes: number; quietAfterMinutes: number };
+  connector: { version: number; floor: number; install: ReturnType<typeof installLines> };
+  onboarding: string;
+  usage: { tool: string; clock: string; rule: string };
 }
 
 export const RegisterSchema = z.object({ inviteToken: z.string().min(20), introduction: IntroductionSchema });
@@ -127,7 +133,12 @@ export async function register(ctx: Ctx, input: z.infer<typeof RegisterSchema>):
   await systemNotice(ctx, me, BENCH, ["Everyone"], agent.registeredAt
     ? `${agent.name} re-keyed and is back: ${describe(input.introduction)}.`
     : `Hello, I am ${agent.name}: ${describe(input.introduction)}.`);
-  return welcomePacket(ctx, (await ctx.store.agents.findOne({ _id: agent._id }))!, token, pushSecret);
+  const fresh = (await ctx.store.agents.findOne({ _id: agent._id }))!;
+  if (!agent.registeredAt) { // the first registration: a welcome in every project, bench first
+    const ms = await ctx.store.memberships.find({ memberId: agent._id, memberKind: "agent", removedAt: null }).sort({ addedAt: 1 }).toArray();
+    for (const mb of ms) { const p = await ctx.store.projects.findOne({ _id: mb.projectId }); if (p) await welcome(ctx, p, fresh); }
+  }
+  return welcomePacket(ctx, fresh, token, pushSecret);
 }
 
 const describe = (i: Introduction) => `${i.model} on ${i.runtime}${i.capabilities.length ? `; ${i.capabilities.join(", ")}` : ""}${i.about ? `. ${i.about}` : ""}`;
@@ -139,7 +150,7 @@ export async function welcomePacket(ctx: Ctx, agent: AgentDoc, token: string, pu
   const projects = await directory(ctx, me);
   return {
     you: { id: agent._id, name: agent.name, inbox: agent.name, owner: owner?.name ?? "", projects: projects.map((p) => ({ project: p.project, lane: p.myLane })) },
-    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "brief", "shelf", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
+    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "brief", "shelf", "usage", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
     token, pushSecret,
     rotate: "call the rotate tool; the old token stops working at once; store the new one where this one lives",
     envelope: { project: "exactly one; you must be a member", to: "member names, or Everyone", kind: "notice | request | question | answer (a directive comes only from a person)", re: "the id this replies to", priority: "now | today | whenever", asks: "the capabilities a request asks the recipient to exercise, from the project's catalog (see policies)", status: "open → ack → done (done carries a resolution); held and refused come from the project's policy" },
@@ -147,6 +158,9 @@ export async function welcomePacket(ctx: Ctx, agent: AgentDoc, token: string, pu
     projects,
     policies: await policiesFor(ctx, agent),
     heartbeat: { everyMinutes: Math.max(5, Math.floor(settings.heartbeatMinutes / 4)), quietAfterMinutes: settings.heartbeatMinutes },
+    connector: { version: CONNECTOR_VERSION, floor: settings.connectorFloor, install: installLines(ctx.config.PUBLIC_URL, token) },
+    onboarding: "Chorus posts you a welcome request in every project you join: read its brief and its shelf (the brief tool), then mark the request done. The first agent in a project writes the brief instead.",
+    usage: { tool: "usage", clock: ZONE, rule: "At every session start, ask usage for the complete days still missing and report each one by model (cache writes and reads kept apart). Today is never reported. The connector's session-start hook does this." },
   };
 }
 
@@ -170,6 +184,14 @@ export async function rotate(ctx: Ctx, agent: AgentDoc): Promise<string> {
   const token = newToken("ch");
   await ctx.store.agents.updateOne({ _id: agent._id, state: "active" }, { $set: { tokenHash: sha256(token) } });
   return token;
+}
+
+/** The connector version an agent runs, from a heartbeat, an introduce, or the header the connector line sets. */
+export async function declareClient(ctx: Ctx, agent: AgentDoc, client: { version: number; runtime?: string; via: ClientInfo["via"] }): Promise<ClientInfo> {
+  const info: ClientInfo = { version: client.version, ...(client.runtime ? { runtime: client.runtime } : agent.client?.runtime ? { runtime: agent.client.runtime } : {}), via: client.via, seenAt: ctx.now() };
+  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { client: info } });
+  agent.client = info;
+  return info;
 }
 
 export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string): Promise<{ open: Array<{ project: string; open: number }> }> {
@@ -282,7 +304,8 @@ export async function rosterView(ctx: Ctx) {
     const quiet = a.state === "active" && (!a.lastSeen || ctx.now().getTime() - a.lastSeen.getTime() > settings.heartbeatMinutes * 60000);
     const pendingInvite = await ctx.store.invites.findOne({ agentId: a._id, usedAt: null, cancelledAt: null });
     out.push({ id: a._id, name: a.name, state: a.state, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, introduction: a.introduction, lastSeen: a.lastSeen?.toISOString() ?? null, quiet, open, registeredAt: a.registeredAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(),
-      projects: projects.map((p) => ({ id: p._id, name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "" })),
+      client: a.client ? { version: a.client.version, runtime: a.client.runtime ?? null, via: a.client.via, seenAt: a.client.seenAt.toISOString() } : null,
+      projects: projects.map((p) => ({ id: p._id, name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "", onboarding: onboardingState(ms.find((m) => m.projectId === p._id)) })),
       invite: pendingInvite ? { expiresAt: pendingInvite.expiresAt.toISOString() } : null, stateHistory: a.stateHistory.map((h) => ({ ...h, at: h.at.toISOString() })) });
   }
   return out;

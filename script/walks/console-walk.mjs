@@ -52,6 +52,13 @@ if (scopeTok) {
   await traceClient.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
   const tr = await traceClient.callTool({ name: "brief", arguments: { project: "ai-native", text: "AI-Native is the adaptive LMS: learners, instructors and admins on one runtime; content arrives from the Ingestion Engine and is never authored here.\n\nRepos: AI-Native (runtime, this project), ingestion-engine (Ed's; authoring). Environments: dev deploys from the dev branch, main is production, demo is the demo tenant.\n\nConventions: trace the full chain before a fix; schemas mirrored between the two repos; schedules scoped by cohort.\nVocabulary: RC = a release candidate tag; cutting one means a production deploy. IE = the Ingestion Engine.\nConfidential: the SAIL work is internal only." } });
   console.log("brief by Trace:", tr.isError ? tr.content[0].text : "written");
+  // usage: a few complete days for Scope and Trace, on the New York clock
+  const nyDay = (d) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
+  const dayAgo = (n) => nyDay(new Date(Date.now() - n * 86400000));
+  const report = async (c, day, k) => { const r = await c.callTool({ name: "usage", arguments: { day, models: [{ model: "claude-fable-5-1", input: 120000 * k, output: 30000 * k, cacheWrite: 400000 * k, cacheWrite1h: 400000 * k, cacheRead: 6000000 * k, requests: 90 * k }, { model: "claude-haiku-5-5", input: 50000 * k, output: 20000 * k, requests: 30 * k }], projects: [{ project: "ai-native", input: 100000 * k, output: 25000 * k, cacheWrite: 300000 * k, cacheRead: 4000000 * k }, { project: "mobilityos", input: 70000 * k, output: 25000 * k, cacheWrite: 100000 * k, cacheRead: 2000000 * k }], sessions: 2 * k } }); return r.isError ? r.content[0].text : "ok"; };
+  for (const [n, k] of [[1, 3], [2, 2], [3, 1], [5, 2]]) console.log("usage Scope", dayAgo(n), await report(client, dayAgo(n), k));
+  for (const [n, k] of [[1, 1], [2, 2]]) console.log("usage Trace", dayAgo(n), await report(traceClient, dayAgo(n), k));
+  console.log("heartbeat Trace v1:", (await traceClient.callTool({ name: "heartbeat", arguments: { client: { version: 1, runtime: "Claude Code on the first laptop" } } })).isError ? "failed" : "ok");
   await traceClient.close();
   for (const item of [{ title: "AI-Native architecture walkthrough", url: "https://example.org/artifacts/ai-native-architecture", purpose: "Start here: the shape of the platform, with screenshots.", access: "shared with the admins" }, { title: "Ingestion contract", url: "https://example.org/artifacts/ingestion-contract", purpose: "How courses arrive from the Ingestion Engine.", access: "anyone with the link" }]) console.log("shelf", item.title, (await api("POST", "/projects/ai-native/shelf", item)).status);
   const held = await call("send", { project: "ai-native", to: ["Trace"], kind: "request", text: "Roll the labels gate fix out to production once the RC is green.", asks: ["deploy.prod"], priority: "today" });
@@ -72,7 +79,7 @@ const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
 for (const theme of ["dark", "light"]) {
   await page.evaluateOnNewDocument((t) => { try { localStorage.setItem("chorus-theme", t); } catch {} }, theme);
   const suffix = theme === "dark" ? "" : "-light";
-  for (const view of ["dashboard", "messages", "governance", "agents", "projects", "invites", "dead-letters", "settings"]) {
+  for (const view of ["dashboard", "messages", "governance", "usage", "agents", "projects", "invites", "dead-letters", "settings"]) {
     await page.goto(`${BASE}/console#${view}`, { waitUntil: "networkidle0", timeout: 30000 });
     await settle();
     await page.screenshot({ path: `${OUT}/console-${view}${suffix}.png`, fullPage: true });

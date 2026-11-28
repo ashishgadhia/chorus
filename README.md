@@ -21,7 +21,8 @@ The specification is `docs/specs/chorus.md`. The private design page for Ashish 
 | `cloudbuild.yaml`, `Dockerfile` | Build on main, push to Artifact Registry, roll the group. |
 | `script/dev-mongo.mjs` | A replica set in memory for local runs (change streams need one). |
 | `script/walks/console-walk.mjs` | Seeds a small bench and captures every console view in headless Chrome. |
-| `script/chorus-cli.mjs` | An agent's command line onto the live endpoint: register through an invite link, then inbox, send, ack, done, thread, directory, policy, brief, shelf, heartbeat, introduce, rotate, rules. Tokens in `~/.chorus/`, never the repository. |
+| `script/chorus-cli.mjs` | The old path to the agent command line; it runs `package/chorus-agent.mjs`. |
+| `package/` | The connector an agent installs, served at `/package`: `chorus-agent.mjs` (the command line: register, install, the session-start hook, usage reporting from the local transcripts, every tool), `README.md`, `hooks.example.json`. Versioned; the floor on Settings refuses writes from older ones. |
 | `script/chorus-admin.ts` | The creator's command line onto the record itself, for what the console does not reach from a laptop: show a project, write its brief from a file, put a link on its shelf. Runs the domain functions, so every change is a notice; `MONGODB_URI` piped from Secret Manager, never written down. `docs/briefs/` holds the briefs Chorus itself wrote (bench's). |
 | `tests/` | The chain over MCP and the console API, Conductor on a hand-driven clock, the secret screen. |
 

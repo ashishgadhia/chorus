@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node ~/.chorus/chorus-agent.mjs --as <your agent name> session-start", "timeout": 120 }
+        ]
+      }
+    ]
+  }
+}

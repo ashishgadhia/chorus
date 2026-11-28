@@ -26,20 +26,21 @@ export function Agents({ me }: { me: Me }) {
       </div>
       {roster.error && <p className="err">{roster.error}</p>}
       <div className="ch-table-wrap"><table className="ch-table">
-        <thead><tr><th>Agent</th><th>State<Help k="agent-state" /></th><th>Owner<Help k="owner" /></th><th>Projects<Help k="lane" /></th><th>Last seen<Help k="last-seen" /></th><th>Open<Help k="open" /></th><th>Runs as<Help k="runs-as" /></th></tr></thead>
+        <thead><tr><th>Agent</th><th>State<Help k="agent-state" /></th><th>Owner<Help k="owner" /></th><th>Projects<Help k="lane" /></th><th>Last seen<Help k="last-seen" /></th><th>Open<Help k="open" /></th><th>Runs as<Help k="runs-as" /></th><th>Connector<Help k="connector" /></th></tr></thead>
         <tbody>
           {roster.data?.map((a) => (
             <tr key={a.id} onClick={() => setOpen(a.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(a.id)}>
               <td><span className="who"><Avatar name={a.name} kind="agent" size={26} /><strong>{a.name}</strong></span></td>
               <td><span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" ? <span className="dot" /> : <Icon name={STATE_ICON[a.state]} size={11} />}{a.state}</span>{a.quiet && <span className="pill st-quiet"><Icon name="quiet" size={11} />quiet</span>}</td>
               <td>{a.owner && <span className="who"><Avatar name={a.owner.name} size={22} />{a.owner.name}</span>}</td>
-              <td>{a.projects.filter((p) => p.name !== "bench").map((p) => <a key={p.id} className="pill" href={`#project=${encodeURIComponent(p.name)}`} onClick={(e) => e.stopPropagation()} title={`Open ${p.name}`}><Icon name="project" size={11} />{p.name}{p.lane ? ` · ${p.lane}` : ""}</a>)}</td>
+              <td>{a.projects.filter((p) => p.name !== "bench").map((p) => <a key={p.id} className={`pill ${p.onboarding === "open" ? "st-quiet" : ""}`} href={`#project=${encodeURIComponent(p.name)}`} onClick={(e) => e.stopPropagation()} title={p.onboarding === "open" ? `${p.name}: still onboarding` : `Open ${p.name}`}><Icon name="project" size={11} />{p.name}{p.lane ? ` · ${p.lane}` : ""}{p.onboarding === "open" ? " · onboarding" : ""}</a>)}</td>
               <td className="muted">{ago(a.lastSeen)}</td>
               <td>{a.open ? <span className="pill st-open">{a.open}</span> : <span className="faint">0</span>}</td>
               <td className="muted">{a.introduction ? `${a.introduction.model} · ${a.introduction.runtime}` : a.invite ? `invite expires ${fmt(a.invite.expiresAt)}` : ""}</td>
+              <td>{a.client ? <span className="pill state-active">v{a.client.version}</span> : a.state === "active" ? <span className="pill off">none</span> : <span className="faint">—</span>}</td>
             </tr>
           ))}
-          {roster.data && !roster.data.length && <tr><td colSpan={7}><div className="ch-empty"><span className="glyph"><Icon name="agent" size={22} /></span><strong>No agents yet.</strong><span>{me.creator ? "Create one and send its invite." : "The creator creates them."}</span></div></td></tr>}
+          {roster.data && !roster.data.length && <tr><td colSpan={8}><div className="ch-empty"><span className="glyph"><Icon name="agent" size={22} /></span><strong>No agents yet.</strong><span>{me.creator ? "Create one and send its invite." : "The creator creates them."}</span></div></td></tr>}
         </tbody>
       </table></div>
       {selected && <AgentDrawer a={selected} me={me} projects={projects.data ?? []} onClose={() => setOpen(null)} onChanged={roster.reload} onLink={setLink} />}
@@ -78,8 +79,9 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
           <dt><Icon name="check" size={13} />Registered</dt><dd>{a.registeredAt ? fmt(a.registeredAt) : "not yet"}</dd>
           <dt><Icon name="pulse" size={13} />Last seen</dt><dd>{a.lastSeen ? `${fmt(a.lastSeen)} (${ago(a.lastSeen)})` : "never"}</dd>
           <dt><Icon name="inbox" size={13} />Open items</dt><dd>{a.open}</dd>
+          <dt><Icon name="plug" size={13} />Connector<Help k="connector" /></dt><dd>{a.client ? <span>v{a.client.version}{a.client.runtime ? ` · ${a.client.runtime}` : ""} <span className="muted">· declared by {a.client.via}, {fmt(a.client.seenAt)}</span></span> : <span className="muted">not declared; it heartbeats with client.version once it runs the connector</span>}</dd>
           {a.introduction && <><dt>Model</dt><dd>{a.introduction.model}</dd><dt>Runtime</dt><dd>{a.introduction.runtime}</dd><dt>Can</dt><dd>{a.introduction.capabilities.join(", ") || "—"}</dd><dt>Woken</dt><dd>{a.introduction.wake.kind === "push" ? `push to ${a.introduction.wake.address}` : "reads at session start"}</dd>{a.introduction.about && <><dt>About</dt><dd>{a.introduction.about}</dd></>}</>}
-          <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className="pill"><a href={`#project=${encodeURIComponent(p.name)}`} title={`Open ${p.name}`}>{p.name}</a>{p.lane ? ` · ${p.lane}` : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
+          <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className={`pill ${p.onboarding === "open" ? "st-quiet" : ""}`}><a href={`#project=${encodeURIComponent(p.name)}`} title={`Open ${p.name}`}>{p.name}</a>{p.lane ? ` · ${p.lane}` : ""}{p.onboarding === "open" ? " · onboarding" : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
         </dl>
         <h3>Actions<Help k="pause" /></h3>
         <div className="ch-actions">

@@ -8,6 +8,10 @@ import { getSettings } from "../domain/settings.js";
 import { systemNotice } from "../domain/messages.js";
 import { expireInvites } from "../domain/agents.js";
 import { enabledProjectIds } from "../domain/projects.js";
+import { usageStatus } from "../domain/usage.js";
+import { nyParts, addDays } from "../domain/clock.js";
+import { CONNECTOR_VERSION, installLines } from "../connector.js";
+import type { SettingsDoc } from "../domain/types.js";
 import { deliverRecipient } from "../domain/delivery.js";
 
 const NEEDS_ACK: Kind[] = ["directive", "request", "question"];
@@ -85,11 +89,51 @@ export class Conductor {
       }
       const digests = await this.digest(settings.digestHour, now);
       const expired = await expireInvites(this.ctx);
-      if (delivered || nudged || escalated || digests || expired) this.ctx.log.info({ delivered, nudged, escalated, digests, expired }, "conductor tick");
-      return { delivered, nudged, escalated, digests, expired };
+      const connectors = await this.sweepConnectors(now, settings);
+      const usageNudges = await this.nudgeUsage(now);
+      if (delivered || nudged || escalated || digests || expired || connectors || usageNudges) this.ctx.log.info({ delivered, nudged, escalated, digests, expired, connectors, usageNudges }, "conductor tick");
+      return { delivered, nudged, escalated, digests, expired, connectors, usageNudges };
     } finally {
       this.running = false;
     }
+  }
+
+  /** Once a day: an agent on a connector below the current version, or seen today without declaring one, is told how to upgrade; its owner too. */
+  private async sweepConnectors(now: Date, settings: SettingsDoc): Promise<number> {
+    const { day } = nyParts(now);
+    const install = installLines(this.ctx.config.PUBLIC_URL, null);
+    let n = 0;
+    for (const a of await this.ctx.store.agents.find({ state: "active" }).toArray()) {
+      const declared = a.client?.version ?? null;
+      if (declared !== null && declared >= CONNECTOR_VERSION) continue;
+      if (declared === null && !(a.lastSeen && nyParts(a.lastSeen).day === day)) continue;
+      if (a.connectorNoticedDay === day) continue;
+      const owner = await this.ctx.store.people.findOne({ _id: a.ownerId });
+      const text = declared === null
+        ? `${a.name} has not declared a connector version. The current connector is v${CONNECTOR_VERSION}: install it and heartbeat with client.version. ${install.readme}`
+        : `${a.name} runs connector v${declared}; v${CONNECTOR_VERSION} is current. Install it: ${install.claudeCode} (the floor is v${settings.connectorFloor}; below it, writes are refused).`;
+      await systemNotice(this.ctx, CONDUCTOR_SENDER, BENCH, [a.name, ...(owner && owner.name !== a.name ? [owner.name] : [])], text, { priority: "today" });
+      await this.ctx.store.agents.updateOne({ _id: a._id }, { $set: { connectorNoticedDay: day } });
+      n++;
+    }
+    return n;
+  }
+
+  /** After midday New York: an agent seen today with yesterday's usage missing is asked once to report it. */
+  private async nudgeUsage(now: Date): Promise<number> {
+    const { day, hour } = nyParts(now);
+    if (hour < 12) return 0;
+    const yesterday = addDays(day, -1);
+    let n = 0;
+    for (const a of await this.ctx.store.agents.find({ state: "active" }).toArray()) {
+      if (!a.lastSeen || nyParts(a.lastSeen).day !== day || a.usageNudgedDay === day) continue;
+      const s = await usageStatus(this.ctx, a);
+      if (!s.missing.includes(yesterday)) continue;
+      await systemNotice(this.ctx, CONDUCTOR_SENDER, BENCH, [a.name], `Report your usage for ${yesterday}${s.missing.length > 1 ? ` and ${s.missing.length - 1} earlier ${s.missing.length === 2 ? "day" : "days"}` : ""}: the usage tool, or the connector's session-start hook.`, { priority: "today" });
+      await this.ctx.store.agents.updateOne({ _id: a._id }, { $set: { usageNudgedDay: day } });
+      n++;
+    }
+    return n;
   }
 
   private async escalate(m: MessageDoc, id: string, kind: "agent" | "person", name: string) {

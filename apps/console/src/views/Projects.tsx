@@ -35,7 +35,7 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
               {p.open > 0 && <span className="pill st-open"><span className="dot" />{p.open} open</span>}
             </header>
             <div className="stat"><span><Icon name="owner" size={13} /> owner <strong>{p.owner?.name ?? "—"}</strong><Help k="project-owner" /></span><span><Icon name="agent" size={13} /> <strong>{p.agents.length}</strong> {p.agents.length === 1 ? "agent" : "agents"}</span><span><Icon name="people" size={13} /> <strong>{p.people.length}</strong> {p.people.length === 1 ? "person" : "people"}</span></div>
-            <h3>Agents<Help k="members" /></h3>
+            <h3>Agents<Help k="members" />{p.agents.some((a) => a.onboarding === "open") && <span className="meta">{p.agents.filter((a) => a.onboarding === "open").length} onboarding<Help k="onboarding" /></span>}</h3>
             <Members p={p} me={me} onChanged={projects.reload} setErr={setErr} kind="agents" />
             <h3>People</h3>
             <Members p={p} me={me} onChanged={projects.reload} setErr={setErr} kind="people" />
@@ -87,7 +87,7 @@ function NewProject({ people, onClose, onCreated }: { people: Person[]; onClose:
 /** The agents (with lane and state) or the people (with the owner chip and the creator's remove) of a project, one line each. */
 function Members({ p, me, kind, onChanged, setErr }: { p: ProjectView; me: Me; kind: "agents" | "people"; onChanged: () => Promise<void>; setErr: (e: string | null) => void }) {
   const remove = (id: string) => async () => { setErr(null); try { await api("DELETE", `/projects/${p.name}/people/${id}`); await onChanged(); } catch (e) { setErr((e as Error).message); } };
-  if (kind === "agents") return <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.lane && <span className="muted" title={a.lane}><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>;
+  if (kind === "agents") return <ul className="ch-members">{p.agents.map((a) => <li key={a.id}><Avatar name={a.name} kind="agent" size={22} /><a href="#agents">{a.name}</a> <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.onboarding === "open" && <span className="pill st-quiet" title="the welcome request is not marked done yet">onboarding</span>}{a.lane && <span className="muted" title={a.lane}><Icon name="lane" size={12} /> {a.lane}</span>}</li>)}{!p.agents.length && <li className="faint">none yet</li>}</ul>;
   return <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={remove(h.id)}>×</button>}</li>)}</ul>;
 }
 

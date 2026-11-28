@@ -34,6 +34,8 @@ export function buildApp(ctx: Ctx, opts: { consoleDir?: string } = {}): Express 
   } else {
     app.get("/console", (_req, res) => res.type("html").send("<!doctype html><title>Chorus</title><p style='font-family:sans-serif;margin:3rem'>The console is not built here. The API is at /api/console.</p>"));
   }
+  const packageDir = path.resolve(process.cwd(), "package"); // the connector an agent installs: the command line, the hooks, the readme
+  if (fs.existsSync(packageDir)) app.use("/package", express.static(packageDir, { index: ["README.md"], setHeaders: (res, p) => { if (p.endsWith(".mjs")) res.type("text/javascript"); else if (p.endsWith(".md")) res.type("text/markdown"); } }));
   app.get("/", (_req, res) => res.redirect("/console"));
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

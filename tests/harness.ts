@@ -66,13 +66,20 @@ export async function startHarness(opts: { tickMs?: number } = {}): Promise<Harn
   };
 }
 
-/** Create an agent as the creator and register it through its invite; returns the welcome packet and the agent id. */
-export async function registerAgent(h: Harness, cookie: string, input: { name: string; ownerEmail: string; projects?: Array<{ project: string; lane?: string }> }, intro: Record<string, unknown> = {}) {
+/** Create an agent as the creator and register it through its invite; returns the welcome packet and the agent id.
+ *  Every project welcomes a new agent with a request (read the brief, or write it); unless `settle: false`, the agent
+ *  marks those done here so a test about something else starts from a quiet inbox. */
+export async function registerAgent(h: Harness, cookie: string, input: { name: string; ownerEmail: string; projects?: Array<{ project: string; lane?: string }>; settle?: boolean }, intro: Record<string, unknown> = {}) {
   const created = await h.api(cookie, "POST", "/agents", input);
   if (created.status !== 201) throw new Error(`create agent: ${created.status} ${JSON.stringify(created.body)}`);
   const token = created.body.invite.link.split("/invite/")[1];
   const r = await fetch(`${h.base}/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inviteToken: token, introduction: { model: "claude-fable-5-1", runtime: "Claude Code on a laptop", capabilities: ["builds things"], ...intro } }) });
   const packet: any = await r.json();
   if (r.status !== 201) throw new Error(`register: ${r.status} ${JSON.stringify(packet)}`);
+  if (input.settle !== false) {
+    const c = await h.agentClient(packet.token);
+    for (const m of (await h.call(c, "inbox", { status: "open", limit: 50 })) as Array<{ id: string; from: string; kind: string }>) if (m.from === "Chorus" && m.kind === "request") await h.call(c, "done", { id: m.id, resolution: "onboarded (test)" });
+    await c.close();
+  }
   return { id: created.body.id as string, packet, inviteLink: created.body.invite.link as string };
 }

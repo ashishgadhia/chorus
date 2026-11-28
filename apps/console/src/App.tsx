@@ -12,8 +12,9 @@ import { DeadLetters } from "./views/DeadLetters";
 import { SettingsView } from "./views/Settings";
 import { Governance } from "./views/Governance";
 import { Dashboard } from "./views/Dashboard";
+import { Usage } from "./views/Usage";
 
-const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
+const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["usage", "Usage", "usage"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
 type View = (typeof VIEWS)[number][0];
 
 type Filter = { project?: string; member?: string };
@@ -69,6 +70,7 @@ export function App() {
         {route.view === "dashboard" && <Dashboard me={me.data} />}
         {route.view === "messages" && <Messages key={route.key} me={me.data} thread={route.thread} initial={route.filter} />}
         {route.view === "governance" && <Governance me={me.data} />}
+        {route.view === "usage" && <Usage me={me.data} />}
         {route.view === "agents" && <Agents me={me.data} />}
         {route.view === "projects" && <Projects key={route.key} me={me.data} open={route.project} />}
         {route.view === "invites" && <Invites me={me.data} />}

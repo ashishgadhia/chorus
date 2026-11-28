@@ -23,11 +23,13 @@ code.wrap { display: block; word-break: break-all; background: var(--sunk); bord
 .ch-app { display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh; }
 .ch-band { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
 .ch-band-inner { max-width: 1280px; margin: 0 auto; padding: 0.55rem max(16px, env(safe-area-inset-right, 0px)) 0.55rem max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; }
+@media (max-width: 1500px) { .ch-me .pill { display: none; } }
+@media (max-width: 1240px) { .ch-me .name { display: none; } }
 @media (max-width: 1100px) { .ch-nav a span.label { display: none; } }
 .ch-brand { display: flex; align-items: center; gap: 0.6rem; color: var(--fg); text-decoration: none !important; }
 .ch-wordmark { font-family: var(--font-display); font-weight: 600; font-size: 1.25rem; letter-spacing: -0.01em; font-variation-settings: "opsz" 48; }
 .ch-nav { display: flex; flex-wrap: wrap; gap: 0.15rem; }
-.ch-nav a { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--muted); text-decoration: none !important; padding: 0.4rem 0.58rem; border-radius: 999px; font-weight: 500; font-size: 0.86rem; transition: background 120ms, color 120ms; }
+.ch-nav a { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--muted); text-decoration: none !important; padding: 0.38rem 0.5rem; border-radius: 999px; font-weight: 500; font-size: 0.82rem; transition: background 120ms, color 120ms; white-space: nowrap; }
 .ch-nav a:hover { color: var(--fg); background: var(--raised); }
 .ch-nav a.on { color: var(--fg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ch-nav a .badge { font-family: var(--font-mono); font-size: 0.7rem; background: var(--coral-soft); color: var(--coral); border-radius: 999px; padding: 0 0.4rem; }
@@ -304,3 +306,12 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-topology .node.off .title, .ch-topology .node.off .sub { fill: var(--muted); }
 .ch-topology .node.off circle.light { opacity: 0.4; }
 .ch-card .ch-shelf .access { display: none; }  /* the card is a glance: title and purpose; who can open it is in the drawer */
+
+/* usage */
+.ch-table td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.ch-table td.days { white-space: nowrap; }
+.ch-table td.days .pill { margin-left: 0.4rem; }
+.ch-table th:has(+ th) ~ th.num, .ch-table-wrap.flat { border: 0; background: transparent; border-radius: 0; }
+.ch-table-wrap.flat .ch-table th { background: transparent; }
+.ch-tile .value .of { font-size: 1rem; color: var(--faint); margin-left: 0.15rem; }
+.ch-table.compact input[type="number"] { width: 6rem; }

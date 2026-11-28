@@ -33,7 +33,7 @@ describe("stats", () => {
     expect(mos.counts.open).toBe(3);
     expect(mos.preset).toBe("crawl");
     expect(s.body.series.length).toBeGreaterThanOrEqual(24); expect(s.body.series.length).toBeLessThanOrEqual(25);
-    expect(s.body.series.reduce((n: number, b: any) => n + b.byKind.request, 0)).toBe(3);
+    expect(s.body.series.reduce((n: number, b: any) => n + b.byKind.request, 0)).toBe(7); // three requests and the four welcomes
     expect(s.body.busiest[0]).toMatchObject({ name: "Scope", kind: "agent", count: 4 });
     expect(s.body.totals).toMatchObject({ agents: 3, green: 2, grey: 1, held: 0, deadLetters: 0 });
   });

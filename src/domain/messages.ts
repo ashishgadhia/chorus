@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Ctx } from "./context.js";
 import { nextMessageId } from "../db.js";
 import { findSecretShape } from "./secrets-screen.js";
+import { completeOnboarding } from "./onboarding.js";
 import { BENCH, CHORUS_SENDER, CONDUCTOR_SENDER, ChorusError, KINDS, PRIORITIES, type GovernanceRecord, type Kind, type MemberRef, type MessageDoc, type PersonDoc, type Priority, type Recipient, type ProjectDoc } from "./types.js";
 import { activeMembers, projectByName, projectsOf, isMember, governanceOf, laneOf, enabledProjectIds } from "./projects.js";
 import { getSettings } from "./settings.js";
@@ -255,6 +256,7 @@ export async function done(ctx: Ctx, me: MemberRef, id: string, resolution: stri
   const now = ctx.now();
   const r = m.recipients.find((x) => x.id === me.id && x.kind === me.kind)!;
   await ctx.store.messages.updateOne({ _id: id }, { $set: { "recipients.$[r].doneAt": now, "recipients.$[r].resolution": resolution, "recipients.$[r].ackedAt": r.ackedAt ?? now, "recipients.$[r].deliveredAt": r.deliveredAt ?? now } }, { arrayFilters: [{ "r.id": me.id, "r.kind": me.kind }] });
+  await completeOnboarding(ctx, m, me);
   return viewFor((await ctx.store.messages.findOne({ _id: id }))!, me);
 }
 

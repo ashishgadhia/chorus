@@ -6,6 +6,7 @@ import { newId, nameKey } from "./context.js";
 import { BENCH, CHORUS_SENDER, ChorusError, type Governance, type MemberKind, type MemberRef, type ProjectDoc, type Brief, type ShelfItem } from "./types.js";
 import { systemNotice } from "./messages.js";
 import { findSecretShape } from "./secrets-screen.js";
+import { welcome, onboardingState } from "./onboarding.js";
 import { randomBytes } from "node:crypto";
 import { defaultGovernance, applyGovernancePatch, type GovernancePatch } from "./governance.js";
 
@@ -91,6 +92,7 @@ export async function addMember(ctx: Ctx, by: MemberRef, project: ProjectDoc, me
   }
   await ctx.store.memberships.insertOne({ _id: newId("mb"), projectId: project._id, memberKind: member.kind, memberId: member.id, lane, addedAt: ctx.now(), addedBy: by.id, removedAt: null });
   if (!project.builtIn && member.kind === "agent") await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${member.name} joined ${project.name}${lane ? ` as ${lane}` : ""} (added by ${by.name}).`);
+  if (member.kind === "agent") { const agent = await ctx.store.agents.findOne({ _id: member.id }); if (agent) await welcome(ctx, project, agent); } // an active agent is welcomed now; an invited one when it registers
 }
 
 /** Remove a member. Open items addressed to it in this project return to open and the project owner is told what came loose. */
@@ -131,7 +133,7 @@ export async function listProjects(ctx: Ctx) {
     const g = governanceOf(p);
     out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, disabled: !!p.disabled, disabledAt: p.disabledAt ?? null, disabledBy, createdAt: p.createdAt, open, held, messages, brief: briefView(p), shelf: shelfView(p),
       governance: { preset: g.preset, catalog: g.catalog, rules: g.rules, note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: g.updatedBy },
-      agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "" })),
+      agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "", onboarding: onboardingState(ms.find((m) => m.memberId === a._id)) })),
       people: people.map((h) => ({ id: h._id, name: h.name, email: h.email, admin: h.admin })) });
   }
   return out;

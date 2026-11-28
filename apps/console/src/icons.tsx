@@ -37,6 +37,8 @@ const PATHS: Record<string, string> = {
   arrow: "M5 12h14 M13 6l6 6-6 6",
   quiet: "M3 12h5l2-5 4 10 2-5h5 M18 4l2 2m0-2l-2 2",
   shield: "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z M9 12l2 2 4-4",
+  usage: "M4 20V11 M10 20V5 M16 20v-7 M22 20H2",
+  plug: "M9 3v5 M15 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4",
 };
 
 export function Icon({ name, size = 18, ...rest }: { name: keyof typeof PATHS | string; size?: number } & SVGProps<SVGSVGElement>) {

@@ -131,6 +131,8 @@ describe("push and expiry", () => {
     const address = `http://127.0.0.1:${(srv.address() as any).port}/wake`;
     const buck = await registerAgent(h, creator, { name: "Buck", ownerEmail: ADMIN2, projects: [{ project: "mobilityos", lane: "portal" }] }, { wake: { kind: "push", address } });
     expect(buck.packet.pushSecret).toMatch(/^ps_/);
+    for (let i = 0; i < 30 && got.length < 2; i++) await new Promise((r) => setTimeout(r, 100)); // the two welcomes (bench, mobilityos) were pushed at registration
+    got.length = 0;
     const scope = await h.agentClient(scopeTok);
     const m = await h.call(scope, "send", { project: "mobilityos", to: ["Buck"], kind: "notice", text: "wake up" });
     await scope.close();

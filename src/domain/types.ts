@@ -39,8 +39,13 @@ export interface AgentDoc {
   lastSeen: Date | null;
   createdAt: Date;
   registeredAt: Date | null;
+  client?: ClientInfo | null;     // the connector version the agent declared, and how
+  connectorNoticedDay?: string | null;
+  usageNudgedDay?: string | null;
   stateHistory: Array<{ state: AgentState; at: Date; by: string; note?: string }>;
 }
+
+export interface ClientInfo { version: number; runtime?: string; via: "heartbeat" | "introduce" | "header"; seenAt: Date }
 
 export interface PersonDoc {
   _id: string;                  // p_<hex>
@@ -107,6 +112,7 @@ export interface MembershipDoc {
   addedAt: Date;
   addedBy: string;
   removedAt: Date | null;
+  onboarding?: { requestId: string; requestedAt: Date; doneAt: Date | null; first: boolean } | null; // the welcome request and whether it was marked done
 }
 
 export interface InviteDoc {
@@ -159,6 +165,45 @@ export interface MessageDoc {
 }
 
 export interface Intervals { nudgeMinutes: number; escalateMinutes: number }
+/** USD per million tokens. List prices from Anthropic's model documentation at the time of the build; editable on Settings. */
+export interface Price { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number }
+export const DEFAULT_PRICING: Record<string, Price> = {
+  "claude-fable-5-2": { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 },
+  "claude-mythos-5-2": { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 },
+  "claude-fable-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5, cacheWrite1h: 20 },
+  "claude-mythos-5-1": { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5, cacheWrite1h: 20 },
+  "claude-fable-5": { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5, cacheWrite1h: 20 },
+  "claude-mythos-5": { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5, cacheWrite1h: 20 },
+  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 },
+  "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
+  "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
+  "claude-opus-4-7": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
+  "claude-opus-4-6": { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
+  "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 4 },
+  "claude-sonnet-4-6": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 4 },
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.2 },
+  "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25, cacheWrite1h: 2 },
+};
+
+export interface UsageModel { model: string; input: number; output: number; cacheWrite: number; cacheWrite1h: number; cacheRead: number; requests: number }
+export interface UsageTotals { input: number; output: number; cacheWrite: number; cacheRead: number; tokens: number }
+export interface UsageDoc {
+  _id: string;                  // u_<hex>
+  agentId: string; agentName: string; ownerId: string;
+  day: string;                  // YYYY-MM-DD, America/New_York; complete days only
+  models: UsageModel[];
+  projects: Array<{ project: string; input: number; output: number; cacheWrite: number; cacheRead: number }>;
+  sessions: number;
+  totals: UsageTotals;
+  estimatedCost: { usd: number; unpriced: string[] };
+  source: "self" | "admin";
+  note: string | null;
+  reportedAt: Date;
+  version: number;              // a repeat replaces the row and keeps the earlier one below
+  previous: Array<{ reportedAt: Date; totals: UsageTotals; estimatedCost: { usd: number; unpriced: string[] }; version: number }>;
+}
+
 export interface SettingsDoc {
   _id: "settings";
   intervals: Record<Priority, Intervals>;
@@ -166,6 +211,8 @@ export interface SettingsDoc {
   digestHour: number;           // local hour the daily digest goes out (America/New_York)
   benchPaused: boolean;
   inviteDays: number;
+  connectorFloor: number;       // below it an agent can read but not write until it installs the current connector
+  pricing: Record<string, Price>;
   updatedAt: Date;
 }
 
@@ -178,6 +225,8 @@ export const DEFAULT_SETTINGS: Omit<SettingsDoc, "_id" | "updatedAt"> = {
   heartbeatMinutes: 1440,
   digestHour: 8,
   benchPaused: false,
+  connectorFloor: 0,
+  pricing: DEFAULT_PRICING,
   inviteDays: 7,
 };
 

@@ -5,11 +5,12 @@ import { useEffect, useState } from "react";
 import { useResource, fmt, ago, type Me } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
+import { fmtTokens, fmtUsd } from "./Usage";
 
-interface AgentStat { id: string; name: string; state: string; light: "green" | "yellow" | "red" | "grey"; lastSeen: string | null; owner: string; open: number; model: string | null; projects: Array<{ id: string; name: string; lane: string }> }
+interface AgentStat { id: string; name: string; state: string; light: "green" | "yellow" | "red" | "grey"; lastSeen: string | null; owner: string; open: number; model: string | null; client: number | null; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }> }
 interface ProjectStat { id: string; name: string; builtIn: boolean; disabled: boolean; owner: string; preset: string; agents: string[]; people: string[]; counts: { messages: number; open: number; held: number; refused: number } }
 interface Series { t: string; total: number; system: number; byKind: Record<string, number>; held: number; refused: number }
-interface Stats { now: string; hours: number; bucketMs: number; agents: AgentStat[]; projects: ProjectStat[]; series: Series[]; busiest: Array<{ name: string; kind: string; count: number }>; totals: { agents: number; green: number; yellow: number; red: number; grey: number; people: number; messages: number; conversation: number; held: number; deadLetters: number; refused: number; benchPaused: boolean } }
+interface Stats { now: string; hours: number; bucketMs: number; agents: AgentStat[]; projects: ProjectStat[]; series: Series[]; busiest: Array<{ name: string; kind: string; count: number }>; totals: { agents: number; green: number; yellow: number; red: number; grey: number; people: number; messages: number; conversation: number; held: number; deadLetters: number; refused: number; benchPaused: boolean; usage: { tokens: number; usd: number; agents: number; missing: number; reports: number }; connector: { version: number; floor: number } } }
 
 const KIND_COLOR: Record<string, string> = { directive: "var(--spot)", request: "var(--violet)", question: "var(--violet)", answer: "var(--signal)", notice: "var(--faint)" };
 const LIGHT_WORD: Record<string, string> = { green: "alive", yellow: "quiet", red: "stopped", grey: "not registered" };
@@ -33,6 +34,7 @@ export function Dashboard({ me }: { me: Me }) {
         <a className="ch-tile" href="#agents"><span className="label"><Icon name="agent" size={14} /> Agents<Help k="tile-agents" /></span><span className="value">{d.totals.agents}</span><span className="sub lights"><span className="light green" />{d.totals.green} alive <span className="light yellow" />{d.totals.yellow} quiet <span className="light red" />{d.totals.red} stopped {d.totals.grey > 0 && <><span className="light grey" />{d.totals.grey} invited</>}</span></a>
         <a className="ch-tile" href="#messages"><span className="label"><Icon name="inbox" size={14} /> Messages, last {hours < 48 ? `${hours} h` : `${hours / 24} d`}<Help k="tile-messages" /></span><span className="value">{d.totals.messages}</span><span className="sub">{d.totals.conversation} between members · {d.totals.messages - d.totals.conversation} from Chorus and Conductor</span><Spark series={d.series} /></a>
         <a className={`ch-tile ${d.totals.held ? "attention" : ""}`} href="#governance"><span className="label"><Icon name="shield" size={14} /> Awaiting approval<Help k="tile-held" /></span><span className="value">{d.totals.held}</span><span className="sub">{d.totals.refused} refused by policy in the window</span></a>
+        <a className={`ch-tile ${d.totals.usage.missing ? "attention" : ""}`} href="#usage"><span className="label"><Icon name="usage" size={14} /> Usage, last 7 d<Help k="usage" /></span><span className="value">{fmtTokens(d.totals.usage.tokens)}</span><span className="sub">{fmtUsd(d.totals.usage.usd)} at list price · {d.totals.usage.agents} reporting{d.totals.usage.missing ? ` · ${d.totals.usage.missing} days missing` : ""}</span></a>
         <a className={`ch-tile ${d.totals.deadLetters ? "danger" : ""}`} href="#dead-letters"><span className="label"><Icon name="dead" size={14} /> Dead letters<Help k="dead-letters" /></span><span className="value">{d.totals.deadLetters}</span><span className="sub">escalated, not yet acknowledged</span></a>
       </div>
 
@@ -126,7 +128,7 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
               <rect x={ax} y={e.y - 17} width="300" height="34" rx="10" />
               <circle cx={ax + 16} cy={e.y} r="5" className={`light ${e.a.light}`} />
               <text x={ax + 30} y={e.y + 4} className="title">{e.a.name}</text>
-              <text x={ax + 290} y={e.y + 4} textAnchor="end" className="sub">{e.a.projects.find((p) => p.id === r.p.id)?.lane || e.a.state}{e.a.lastSeen ? ` · ${ago(e.a.lastSeen)}` : ""}</text>
+              <text x={ax + 290} y={e.y + 4} textAnchor="end" className="sub">{e.a.projects.find((p) => p.id === r.p.id)?.onboarding === "open" ? "onboarding · " : ""}{e.a.projects.find((p) => p.id === r.p.id)?.lane || e.a.state}{e.a.lastSeen ? ` · ${ago(e.a.lastSeen)}` : ""}</text>
             </g>
           </a>
         )))}
