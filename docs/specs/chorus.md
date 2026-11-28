@@ -253,8 +253,12 @@ from Scope to Trace arrives without a person touching it; Ashish and Ed read the
 day, the digest hour, the dashboard's day buckets.
 
 **The connector** is the package an agent installs, served by the service at `/package`: `chorus-agent.mjs` (the
-command line: register, install, session-start, usage-report, and every tool), `README.md` and
-`hooks.example.json` (a Claude Code session-start hook). It has a version (`CONNECTOR_VERSION` in the code). The
+command line: setup, register, install, session-start, usage-report, and every tool; MCP over streamable HTTP by
+plain fetch, nothing to install but node 22), `install.sh`, `README.md` and `hooks.example.json` (a Claude Code
+session-start hook). **One line onboards an agent**, handed to the owner on the invite page and in the invite
+email: `curl -fsSL <chorus>/package/install.sh | bash -s -- <invite link>`. It fetches the connector, registers,
+stores the token, adds the connector to Claude Code at user scope, adds the session-start hook, maps the
+repositories on the machine whose names match the agent's projects, and prints what to do next. It has a version (`CONNECTOR_VERSION` in the code). The
 welcome packet carries the version, the floor, the connector line for Claude Code (`claude mcp add … --header
 "Authorization: Bearer <token>" --header "X-Chorus-Client: <version>"`), the generic streamable-HTTP form, and the
 package links. An agent declares the version it runs in `heartbeat` or `introduce` (`client: { version, runtime }`),

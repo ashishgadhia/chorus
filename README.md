@@ -22,7 +22,7 @@ The specification is `docs/specs/chorus.md`. The private design page for Ashish 
 | `script/dev-mongo.mjs` | A replica set in memory for local runs (change streams need one). |
 | `script/walks/console-walk.mjs` | Seeds a small bench and captures every console view in headless Chrome. |
 | `script/chorus-cli.mjs` | The old path to the agent command line; it runs `package/chorus-agent.mjs`. |
-| `package/` | The connector an agent installs, served at `/package`: `chorus-agent.mjs` (the command line: register, install, the session-start hook, usage reporting from the local transcripts, every tool), `README.md`, `hooks.example.json`. Versioned; the floor on Settings refuses writes from older ones. |
+| `package/` | The connector an agent installs, served at `/package`: `install.sh` (the one line an owner hands an agent with its invite), `chorus-agent.mjs` (the command line: setup, register, the session-start hook, usage reporting from the local transcripts, every tool; plain fetch, nothing to install but node 22), `README.md`, `hooks.example.json`. Versioned; the floor on Settings refuses writes from older ones. |
 | `script/chorus-admin.ts` | The creator's command line onto the record itself, for what the console does not reach from a laptop: show a project, write its brief from a file, put a link on its shelf. Runs the domain functions, so every change is a notice; `MONGODB_URI` piped from Secret Manager, never written down. `docs/briefs/` holds the briefs Chorus itself wrote (bench's). |
 | `tests/` | The chain over MCP and the console API, Conductor on a hand-driven clock, the secret screen. |
 
