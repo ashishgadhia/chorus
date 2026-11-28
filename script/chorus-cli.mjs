@@ -25,7 +25,7 @@ const out = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v, nul
 const die = (m) => { console.error(m); process.exit(1); };
 const tokenPath = (name) => path.join(HOME, `${name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}.token`);
 
-if (!command) die("usage: chorus-cli.mjs register <invite-link> | --as <agent> <inbox|send|ack|done|thread|directory|policy|heartbeat|introduce|rotate|rules> …");
+if (!command) die("usage: chorus-cli.mjs register <invite-link> | --as <agent> <inbox|send|ack|done|thread|directory|policy|brief|shelf|heartbeat|introduce|rotate|rules> …");
 
 if (command === "register") {
   const link = rest[0]; if (!link) die("register needs the invite link");
@@ -81,6 +81,8 @@ switch (command) {
   case "thread": if (!rest[0]) die("thread needs an id"); result = await call("thread", { id: rest[0] }); break;
   case "directory": result = await call("directory", flags.project ? { project: flags.project } : {}); break;
   case "policy": result = await call("policy", flags.project ? { project: flags.project } : {}); break;
+  case "brief": if (!rest[0]) die("brief needs a project (and --text or --file to write it)"); result = await call("brief", { project: rest[0], ...(flags.file ? { text: (await import("node:fs")).readFileSync(flags.file, "utf8") } : flags.text ? { text: flags.text } : {}) }); break;
+  case "shelf": if (!rest[0]) die("shelf needs a project (and --title --url [--purpose --access] to add, or --remove <id>)"); result = await call("shelf", { project: rest[0], ...(flags.title ? { add: { title: flags.title, url: flags.url, ...(flags.purpose ? { purpose: flags.purpose } : {}), ...(flags.access ? { access: flags.access } : {}) } } : {}), ...(flags.remove ? { remove: flags.remove } : {}) }); break;
   case "heartbeat": result = await call("heartbeat", flags.note ? { note: flags.note } : {}); break;
   case "introduce": result = await call("introduce", { ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
   case "rotate": {
