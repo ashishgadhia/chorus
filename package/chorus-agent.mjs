@@ -217,6 +217,13 @@ try {
     case "session-start": {
       const hb = await call("heartbeat", { client: { version: VERSION, runtime } });
       const lines = [`Chorus: ${as} on connector v${VERSION}${hb.connector && hb.connector.version > VERSION ? ` (v${hb.connector.version} is current: rerun the one-line install)` : ""}; open items: ${hb.open.map((o) => `${o.project} ${o.open}`).join(", ") || "none"}.`];
+      try { // a project joined since the install: map its repository too, so usage there is attributed
+        const before = Object.keys(readJson(path.join(HOME, "projects.json"), {})).length;
+        const mapped = mapProjects((await call("directory")).map((p) => p.project).filter((p) => p !== "bench"));
+        const added = Object.entries(mapped.map).slice(before);
+        if (added.length) lines.push(`Mapped ${added.map(([d, p]) => `${d} → ${p}`).join(", ")} for usage.`);
+        if (mapped.unmapped.length) lines.push(`No repository found here for ${mapped.unmapped.join(", ")}: add it to ${mapped.file} if work happens on this machine.`);
+      } catch { /* the map is a convenience */ }
       if (flags["no-usage"] !== "true") { const u = await reportMissing({ dryRun: false }); if (u.reported.length) lines.push(`Usage reported for ${u.reported.join("; ")}.`); if (u.stillMissing.length) lines.push(`Usage still missing for ${u.stillMissing.join(", ")}.`); }
       const inbox = await call("inbox", { status: "open", limit: 20 });
       for (const m of inbox) lines.push(`- ${m.id} ${m.kind} from ${m.from} in ${m.project} (${m.priority}): ${m.text.length > 240 ? m.text.slice(0, 240) + "…" : m.text}`);

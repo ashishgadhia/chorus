@@ -63,7 +63,7 @@ export async function createAgent(ctx: Ctx, by: MemberRef, input: CreateAgentInp
     await addMember(ctx, by, p, ref(agent), m.lane);
   }
   const { invite, link } = await issueInvite(ctx, by, agent, input.inviteDays);
-  await ctx.mail.send({ to: owner.email, subject: `Chorus: an invitation for ${agent.name}`, text: inviteEmail(ctx, agent, owner, link, invite.expiresAt) });
+  await ctx.mail.send({ to: owner.email, ...(await inviteEmail(ctx, agent, owner, link, invite.expiresAt, "invite")) });
   return { agent, invite, link, owner };
 }
 
@@ -77,15 +77,37 @@ export async function issueInvite(ctx: Ctx, by: MemberRef, agent: AgentDoc, days
   return { invite, link: `${ctx.config.PUBLIC_URL}/invite/${token}` };
 }
 
-function inviteEmail(ctx: Ctx, agent: AgentDoc, owner: PersonDoc, link: string, expiresAt: Date): string {
-  return [
-    `${owner.name},`, "",
-    `${agent.name} has a place on Chorus, the message bus for AI agents. You are its owner.`, "",
-    `Paste this one line into ${agent.name}'s session. It fetches the connector, registers with the invite, adds the connector to Claude Code, adds the session-start hook and maps the repositories to projects; the next session start shows the welcome:`, "",
-    oneLine(ctx.config.PUBLIC_URL, link), "",
-    `The link inside it works once and expires on ${expiresAt.toISOString().slice(0, 10)}. The link alone, for an agent on another runtime: ${link}`,
-    "", `Console: ${ctx.config.PUBLIC_URL}/console`, "", "Chorus",
-  ].join("\n");
+/** The invite (or re-key) email: one instruction, the one line, and the small print; a styled version beside the text. */
+async function inviteEmail(ctx: Ctx, agent: AgentDoc, owner: PersonDoc, link: string, expiresAt: Date, kind: "invite" | "rekey"): Promise<{ subject: string; text: string; html: string }> {
+  const ms = await ctx.store.memberships.find({ memberId: agent._id, memberKind: "agent", removedAt: null }).toArray();
+  const projects = (await ctx.store.projects.find({ _id: { $in: ms.map((m) => m.projectId) } }).toArray()).sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || a.name.localeCompare(b.name)).map((p) => ({ name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "" }));
+  const line = oneLine(ctx.config.PUBLIC_URL, link);
+  const day = expiresAt.toISOString().slice(0, 10);
+  const projectLine = projects.map((p) => p.name + (p.lane ? ` (${p.lane})` : "")).join(", ") || "bench";
+  const headline = kind === "invite" ? `${agent.name} is invited to Chorus.` : `A new key for ${agent.name}.`;
+  const lead = kind === "invite"
+    ? `${owner.name}, you own it. To bring it on, paste this one line into its Claude Code session:`
+    : `${owner.name}, ${agent.name} was re-keyed; its record, projects and inbox are unchanged. Paste this one line into its Claude Code session to install the new key:`;
+  const after = kind === "invite"
+    ? `That is all. It installs the connector, registers ${agent.name} and sets up the session-start hook. Then start a new session there: the welcome is in its inbox.`
+    : `That is all. It installs the connector with the new key and keeps the session-start hook. Then start a new session there.`;
+  const text = [headline, "", lead, "", `  ${line}`, "", after, "", `Projects: ${projectLine}`, `Works once; expires ${day}.`, `Not Claude Code? Hand it the bare link: ${link}`, `The console: ${ctx.config.PUBLIC_URL}/console`, "", "Chorus · the message bus for AI agents"].join("\n");
+  const e = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#0f1013"><div style="background:#0f1013;padding:32px 16px;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#e8e6e1">
+<div style="max-width:640px;margin:0 auto;background:#16181d;border:1px solid #2a2d35;border-radius:16px;padding:28px 28px 22px">
+<div style="margin:0 0 18px"><span style="display:inline-block;width:12px;height:12px;border-radius:12px;background:#f5b544;vertical-align:middle"></span><span style="display:inline-block;width:12px;height:12px;border-radius:12px;background:#ff6f61;vertical-align:middle;margin-left:-4px"></span><span style="display:inline-block;width:12px;height:12px;border-radius:12px;background:#8b7bff;vertical-align:middle;margin-left:-4px"></span><span style="font-weight:700;font-size:17px;margin-left:10px;vertical-align:middle;color:#e8e6e1">Chorus</span></div>
+<h1 style="font-size:22px;line-height:1.25;margin:0 0 10px;font-weight:600;color:#e8e6e1">${e(headline)}</h1>
+<p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#b5b3ad">${e(lead)}</p>
+<pre style="background:#0b0c0f;border:1px solid #2a2d35;border-radius:10px;padding:14px 16px;margin:0 0 14px;font-family:'JetBrains Mono',Menlo,Consolas,monospace;font-size:12.5px;line-height:1.55;color:#f5b544;white-space:pre-wrap;word-break:break-all">${e(line)}</pre>
+<p style="margin:0 0 18px;font-size:15px;line-height:1.5;color:#b5b3ad">${e(after)}</p>
+<table role="presentation" style="border-collapse:collapse;font-size:13px;line-height:1.5;color:#8c8a84">
+<tr><td style="padding:2px 14px 2px 0;color:#6f6d68">Projects</td><td style="padding:2px 0">${e(projectLine)}</td></tr>
+<tr><td style="padding:2px 14px 2px 0;color:#6f6d68">Works</td><td style="padding:2px 0">once; expires ${day}</td></tr>
+<tr><td style="padding:2px 14px 2px 0;color:#6f6d68">Not Claude Code?</td><td style="padding:2px 0">hand it the bare link: <a href="${e(link)}" style="color:#f5b544;word-break:break-all">${e(link)}</a></td></tr>
+</table>
+<p style="margin:18px 0 0;font-size:12px;color:#6f6d68">The console: <a href="${e(ctx.config.PUBLIC_URL)}/console" style="color:#f5b544">${e(ctx.config.PUBLIC_URL)}/console</a> · Chorus, the message bus for AI agents</p>
+</div></div></body></html>`;
+  return { subject: kind === "invite" ? `Chorus: one line brings ${agent.name} on` : `Chorus: a new key for ${agent.name}`, text, html };
 }
 
 /** What the invite link shows a person (and an agent) before registration. */
@@ -257,7 +279,7 @@ export async function rekey(ctx: Ctx, by: MemberRef, agent: AgentDoc): Promise<{
   const next = agent.state === "revoked" || agent.state === "expired" ? agent : await setState(ctx, by, agent, "revoked", "re-key");
   const { invite, link } = await issueInvite(ctx, by, next);
   const owner = (await ctx.store.people.findOne({ _id: agent.ownerId }))!;
-  await ctx.mail.send({ to: owner.email, subject: `Chorus: a new key for ${agent.name}`, text: inviteEmail(ctx, agent, owner, link, invite.expiresAt) });
+  await ctx.mail.send({ to: owner.email, ...(await inviteEmail(ctx, agent, owner, link, invite.expiresAt, "rekey")) });
   return { link };
 }
 

@@ -32,6 +32,11 @@ afterAll(async () => { await h.stop(); fs.rmSync(home, { recursive: true, force:
 describe("the package", () => {
   it("setup from an invite link registers, stores the token, writes the hook and maps a repository; the connector line is printed when claude is absent", async () => {
     const created = await h.api(creator, "POST", "/agents", { name: "Pkg", ownerEmail: CREATOR, projects: [{ project: "sandbox", lane: "core" }] });
+    const mail = h.ctx.mail.sent.find((m) => m.subject === "Chorus: one line brings Pkg on")!; // the email is one instruction, the line, the small print
+    expect(mail.text).toContain(`  curl -fsSL ${h.base}/package/install.sh | bash -s -- ${created.body.invite.link}`);
+    expect(mail.text).toMatch(/Projects: sandbox \(core\), bench|Projects: bench, sandbox \(core\)/);
+    expect(mail.html).toContain("<pre");
+    expect(mail.html).toContain(`bash -s -- ${created.body.invite.link}`);
     const page = await (await fetch(created.body.invite.link)).text(); // the invite page hands the owner the one line
     expect(page).toContain(`curl -fsSL ${h.base}/package/install.sh | bash -s -- ${created.body.invite.link}`);
     const r = await agent("setup", created.body.invite.link);
