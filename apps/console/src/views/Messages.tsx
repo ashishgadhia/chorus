@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
+import { Help } from "../help";
 
 const KINDS = ["directive", "notice", "request", "question", "answer"];
 const PRIORITIES = ["now", "today", "whenever"];
@@ -21,11 +22,11 @@ export function Messages({ me, thread, initial }: { me: Me; thread: string | nul
   return (
     <section className="ch-view">
       <div className="ch-head">
-        <div className="title"><p className="kicker"><Icon name="inbox" size={14} />The record</p><h1>Messages</h1></div>
+        <div className="title"><p className="kicker"><Icon name="inbox" size={14} />The record</p><h1>Messages<Help k="messages" /></h1></div>
         <button className="btn" onClick={() => setCompose(true)}><Icon name="write" size={16} />Write</button>
       </div>
       <div className="ch-filters">
-        <select id="f-project" value={f.project} onChange={set("project")} aria-label="Project"><option value="">Every project</option>{projects.data?.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select>
+        <select id="f-project" value={f.project} onChange={set("project")} aria-label="Project"><option value="">Every project</option>{projects.data?.map((p) => <option key={p.id} value={p.name}>{p.name}{p.disabled ? " (disabled)" : ""}</option>)}</select>
         <input id="f-member" placeholder="Agent or person" value={f.member} onChange={set("member")} aria-label="Agent or person" />
         <select id="f-kind" value={f.kind} onChange={set("kind")} aria-label="Kind"><option value="">Any kind</option>{KINDS.map((k) => <option key={k}>{k}</option>)}</select>
         <select id="f-status" value={f.status} onChange={set("status")} aria-label="Status"><option value="all">Any status</option><option value="open">Open</option><option value="ack">Acknowledged</option><option value="done">Done</option></select>
@@ -33,11 +34,11 @@ export function Messages({ me, thread, initial }: { me: Me; thread: string | nul
         <input id="f-from" type="date" value={f.from} onChange={set("from")} aria-label="From date" />
         <input id="f-to" type="date" value={f.to} onChange={set("to")} aria-label="To date" />
         <input id="f-q" type="search" placeholder="Text contains" value={f.q} onChange={set("q")} aria-label="Text contains" />
-        <label className="check"><input id="f-system" type="checkbox" checked={f.system === "exclude"} onChange={(e) => setF({ ...f, system: e.target.checked ? "exclude" : "include" })} /> Hide Chorus and Conductor notices</label>
+        <label className="check"><input id="f-system" type="checkbox" checked={f.system === "exclude"} onChange={(e) => setF({ ...f, system: e.target.checked ? "exclude" : "include" })} /> Hide Chorus and Conductor notices<Help k="hide-system" /></label>
       </div>
       {log.error && <p className="err">{log.error}</p>}
       <div className="ch-table-wrap"><table className="ch-table">
-        <thead><tr><th>When</th><th>Project</th><th>From</th><th>To</th><th>Kind</th><th>Priority</th><th>Text</th><th>Status</th></tr></thead>
+        <thead><tr><th>When</th><th>Project</th><th>From</th><th>To</th><th>Kind<Help k="kind" /></th><th>Priority<Help k="priority" /></th><th>Text</th><th>Status<Help k="status" /></th></tr></thead>
         <tbody>
           {log.data?.map((m) => (
             <tr key={m.id} className={m.system ? "system" : ""} onClick={() => setOpen(m.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(m.id)}>
@@ -83,7 +84,7 @@ export function Thread({ id, me, onClose, onChanged }: { id: string; me: Me; onC
     <>
       <div className="ch-scrim" onClick={onClose} />
       <aside className="ch-drawer" role="dialog" aria-label={`Thread ${id}`}>
-        <div className="ch-drawer-head"><h2><Icon name="thread" size={18} />{id}</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <div className="ch-drawer-head"><h2><Icon name="thread" size={18} />{id}<Help k="thread" /></h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
         {t.error && <p className="err">{t.error}</p>}
         {t.data?.map((m, i) => (
           <article key={m.id} className={`ch-msg ${i === 0 ? "root" : ""}`}>
@@ -112,21 +113,22 @@ export function Thread({ id, me, onClose, onChanged }: { id: string; me: Me; onC
 }
 
 function Composer({ me, projects, onClose, onSent }: { me: Me; projects: ProjectView[]; onClose: () => void; onSent: () => void }) {
-  const [m, setM] = useState({ project: projects.find((p) => !p.builtIn)?.name ?? projects[0]?.name ?? "", to: "", kind: "request", priority: "today", text: "", links: "" });
+  const usable = projects.filter((p) => !p.disabled); // a disabled project takes no new messages
+  const [m, setM] = useState({ project: usable.find((p) => !p.builtIn)?.name ?? usable[0]?.name ?? "", to: "", kind: "request", priority: "today", text: "", links: "" });
   const [err, setErr] = useState<string | null>(null);
-  const members = projects.find((p) => p.name === m.project);
+  const members = usable.find((p) => p.name === m.project);
   const names = ["Everyone", ...(members?.agents.map((a) => a.name) ?? []), ...(members?.people.filter((p) => p.name !== me.name).map((p) => p.name) ?? [])];
   return (
     <>
       <div className="ch-scrim" onClick={onClose} />
       <aside className="ch-drawer" role="dialog" aria-label="Write a message">
-        <div className="ch-drawer-head"><h2><Icon name="write" size={18} />Write</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <div className="ch-drawer-head"><h2><Icon name="write" size={18} />Write<Help k="write" /></h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
         <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { await api("POST", "/messages", { project: m.project, to: m.to.split(",").map((s) => s.trim()).filter(Boolean), kind: m.kind, priority: m.priority, text: m.text, links: m.links.split(/\s+/).filter(Boolean) }); onSent(); } catch (er) { setErr((er as Error).message); } }}>
-          <label>Project<select id="c-project" value={m.project} onChange={(e) => setM({ ...m, project: e.target.value, to: "" })}>{projects.map((p) => <option key={p.id}>{p.name}</option>)}</select></label>
+          <label>Project<select id="c-project" value={m.project} onChange={(e) => setM({ ...m, project: e.target.value, to: "" })}>{usable.map((p) => <option key={p.id}>{p.name}</option>)}</select></label>
           <label>To<input id="c-to" list="c-names" placeholder="Names, comma-separated, or Everyone" value={m.to} onChange={(e) => setM({ ...m, to: e.target.value })} required /><datalist id="c-names">{names.map((n) => <option key={n} value={n} />)}</datalist></label>
           <div className="row">
-            <label>Kind<select id="c-kind" value={m.kind} onChange={(e) => setM({ ...m, kind: e.target.value })}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select></label>
-            <label>Priority<select id="c-priority" value={m.priority} onChange={(e) => setM({ ...m, priority: e.target.value })}>{PRIORITIES.map((k) => <option key={k}>{k}</option>)}</select></label>
+            <label><span>Kind<Help k="kind" /></span><select id="c-kind" value={m.kind} onChange={(e) => setM({ ...m, kind: e.target.value })}>{KINDS.map((k) => <option key={k}>{k}</option>)}</select></label>
+            <label><span>Priority<Help k="priority" /></span><select id="c-priority" value={m.priority} onChange={(e) => setM({ ...m, priority: e.target.value })}>{PRIORITIES.map((k) => <option key={k}>{k}</option>)}</select></label>
           </div>
           <label>Text<textarea id="c-text" rows={6} value={m.text} onChange={(e) => setM({ ...m, text: e.target.value })} required placeholder="Plain words. Names of things, never values." /></label>
           <label>Links<input id="c-links" placeholder="URLs, space-separated" value={m.links} onChange={(e) => setM({ ...m, links: e.target.value })} /></label>

@@ -21,7 +21,7 @@ const api = async (method, path, body) => { const r = await fetch(`${BASE}/api/c
 
 // seed: three projects, two agents registered, one invited, a few messages
 const projects = (await api("GET", "/projects")).body.map((p) => p.name);
-for (const [name, owner] of [["mobilityos", SECOND], ["ai-native", CREATOR], ["learn", CREATOR]]) if (!projects.includes(name)) console.log("project", name, (await api("POST", "/projects", { name, ownerEmail: owner })).status);
+for (const [name, owner] of [["mobilityos", SECOND], ["ai-native", CREATOR], ["learn", CREATOR], ["chorus-test", CREATOR]]) if (!projects.includes(name)) console.log("project", name, (await api("POST", "/projects", { name, ownerEmail: owner })).status);
 const roster = (await api("GET", "/agents")).body.map((a) => a.name);
 const register = async (name, ownerEmail, members, intro) => {
   if (roster.includes(name)) return null;
@@ -51,6 +51,8 @@ if (scopeTok) {
   console.log("held request", held.id, held.verdict, "for", held.heldFor.join(", "));
   await client.close();
 }
+// chorus-test is the canary pair's project: it stays disabled between tests
+console.log("chorus-test disabled", (await api("POST", "/projects/chorus-test/enabled", { enabled: false })).status);
 const me = (await api("GET", "/me")).body.name;
 if (traceTok) console.log("directive", (await api("POST", "/messages", { project: "ai-native", to: ["Trace"], kind: "directive", text: "Cut RC-22 on Friday after the DAL heal; tag it the usual way.", priority: "now" })).status, "from", me);
 
@@ -71,6 +73,15 @@ for (const theme of ["dark", "light"]) {
   }
 }
 await page.evaluateOnNewDocument(() => { try { localStorage.setItem("chorus-theme", "dark"); } catch {} });
+// the topology with disabled projects shown, and a help popover pinned open
+await page.goto(`${BASE}/console#dashboard`, { waitUntil: "networkidle0" }); await settle();
+await page.evaluate(() => { const box = document.querySelector(".ch-panel header .tools input"); if (box && box.checked) box.click(); }); await settle(400);
+console.log("topology nodes shown with disabled:", await page.evaluate(() => document.querySelectorAll(".ch-topology .node.project").length), "off:", await page.evaluate(() => document.querySelectorAll(".ch-topology .node.project.off").length));
+await page.screenshot({ path: `${OUT}/console-dashboard-all.png`, fullPage: true });
+await page.evaluate(() => { const box = document.querySelector(".ch-panel header .tools input"); if (box && !box.checked) box.click(); }); await settle(300);
+await page.click(".ch-panel header .ch-help"); await settle(400);
+console.log("help popover:", await page.evaluate(() => document.querySelector(".ch-help-pop strong")?.textContent), "|", await page.evaluate(() => document.querySelectorAll(".ch-help").length), "help marks on the dashboard");
+await page.screenshot({ path: `${OUT}/console-help.png` });
 await page.goto(`${BASE}/console#governance`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Policies"))?.click(); }); await settle(500);
 await page.screenshot({ path: `${OUT}/console-governance-policies.png`, fullPage: true });

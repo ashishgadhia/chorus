@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView } from "../api";
 import { Icon, Avatar } from "../icons";
+import { Help, type HelpKey } from "../help";
 
 type RuleMode = "clear" | "approve" | "forbid";
 interface Rule { capability: string; mode: RuleMode; lanes?: string[]; approvers?: string[]; approverNames?: string[] }
 interface Cap { id: string; name: string; description: string }
-interface Policy { id: string; name: string; builtIn: boolean; owner: string; preset: string; catalog: Cap[]; rules: Rule[]; note: string; classifier: "model" | "declared"; updatedAt: string; updatedBy: string; held: number; refused: number }
+interface Policy { id: string; name: string; builtIn: boolean; disabled: boolean; owner: string; preset: string; catalog: Cap[]; rules: Rule[]; note: string; classifier: "model" | "declared"; updatedAt: string; updatedBy: string; held: number; refused: number }
 interface GovernanceView { projects: Policy[]; defaults: { catalog: Cap[]; presets: Record<string, Rule[]> }; classifierModel: string; classifierOn: boolean; me: { id: string } }
 type Approval = MessageView & { held: Array<{ id: string; name: string; kind: string }> };
 
@@ -22,14 +23,14 @@ export function Governance({ me }: { me: Me }) {
   return (
     <section className="ch-view">
       <div className="ch-head">
-        <div className="title"><p className="kicker"><Icon name="shield" size={14} />The policy supersedes any agent</p><h1>Governance</h1>
-          <p className="muted small">Every request and directive is read for the capabilities it asks for and measured against its project's policy before anyone acts. {gov.data ? (gov.data.classifierOn ? `Reader: ${gov.data.classifierModel}.` : "Reader: declared capabilities only.") : ""}</p>
+        <div className="title"><p className="kicker"><Icon name="shield" size={14} />The policy supersedes any agent</p><h1>Governance<Help k="governance" /></h1>
+          <p className="muted small">Every request and directive is read for the capabilities it asks for and measured against its project's policy before anyone acts. {gov.data ? (gov.data.classifierOn ? `Reader: ${gov.data.classifierModel}.` : "Reader: declared capabilities only.") : ""}{gov.data && <Help k="reader" />}</p>
         </div>
-        <div className="ch-tabs" role="tablist">
+        <div className="ch-tabs-row"><div className="ch-tabs" role="tablist">
           <button role="tab" aria-selected={tab === "approvals"} className={tab === "approvals" ? "on" : ""} onClick={() => setTab("approvals")}><Icon name="check" size={14} />Approvals{approvals.data && approvals.data.length > 0 && <span className="badge">{approvals.data.length}</span>}</button>
           <button role="tab" aria-selected={tab === "policies"} className={tab === "policies" ? "on" : ""} onClick={() => setTab("policies")}><Icon name="shield" size={14} />Policies</button>
           <button role="tab" aria-selected={tab === "verdicts"} className={tab === "verdicts" ? "on" : ""} onClick={() => setTab("verdicts")}><Icon name="thread" size={14} />Verdicts</button>
-        </div>
+        </div><Help k={tab as HelpKey} /></div>
       </div>
       {gov.error && <p className="err">{gov.error}</p>}
       {tab === "approvals" && <Approvals me={me} approvals={approvals.data} reload={approvals.reload} />}
@@ -94,7 +95,8 @@ function PolicyCard({ me, p, reload }: { me: Me; p: Policy; reload: () => Promis
       <header>
         <span className={`cardicon ${p.preset === "crawl" ? "danger" : p.preset === "walk" ? "spot" : p.preset === "run" ? "signal" : ""}`}><Icon name={p.builtIn ? "bench" : "shield"} size={18} /></span>
         <h2>{p.name}</h2>
-        <span className={`pill preset-${p.preset}`}>{p.preset}</span>
+        <span className={`pill preset-${p.preset}`}>{p.preset}</span><Help k="presets" />
+        {p.disabled && <span className="pill off"><Icon name="pause" size={11} />disabled</span>}
         {p.held > 0 && <span className="pill st-open"><span className="dot" />{p.held} held</span>}
         {p.refused > 0 && <span className="pill st-escalated">{p.refused} refused</span>}
       </header>
@@ -108,7 +110,7 @@ function PolicyCard({ me, p, reload }: { me: Me; p: Policy; reload: () => Promis
       <details className="ch-details" open={p.preset === "custom" || dirty}>
       <summary><Icon name="lane" size={13} /> Rules by capability<span className="muted small"> · {p.catalog.length} capabilities</span></summary>
       <div className="ch-table-wrap"><table className="ch-table compact">
-        <thead><tr><th>Capability</th><th>Mode</th><th>Lane exceptions</th></tr></thead>
+        <thead><tr><th>Capability<Help k="capability" /></th><th>Mode<Help k="mode" /></th><th>Lane exceptions<Help k="lane-exceptions" /></th></tr></thead>
         <tbody>
           {p.catalog.map((c) => (
             <tr key={c.id} style={{ cursor: "default" }}>
@@ -129,7 +131,7 @@ function PolicyCard({ me, p, reload }: { me: Me; p: Policy; reload: () => Promis
         </tbody>
       </table></div>
       </details>
-      <label className="small muted">Note for the reader (the project's own words)<textarea value={note} onChange={(e) => { setNote(e.target.value); setDirty(true); }} rows={2} disabled={!me.creator} placeholder="Cutting an RC here means a production deploy." style={{ width: "100%", font: "inherit", padding: "0.5rem 0.7rem", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg)" }} /></label>
+      <label className="small muted"><span>Note for the reader (the project's own words)<Help k="reader-note" /></span><textarea value={note} onChange={(e) => { setNote(e.target.value); setDirty(true); }} rows={2} disabled={!me.creator} placeholder="Cutting an RC here means a production deploy." style={{ width: "100%", font: "inherit", padding: "0.5rem 0.7rem", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-sm)", background: "var(--bg)", color: "var(--fg)" }} /></label>
       {me.creator && dirty && <div className="row"><button className="btn" onClick={() => save({ rules: rules.map((r) => ({ capability: r.capability, mode: r.mode, ...(r.lanes?.length ? { lanes: r.lanes } : {}) })), note })}><Icon name="check" size={14} />Save policy</button><button className="link" onClick={() => { setDirty(false); setRules(p.rules); setNote(p.note); }}>Discard</button></div>}
       {err && <p className="err">{err}</p>}
       {saved && !dirty && <p className="ok">Saved; a notice went to {p.name}.</p>}
@@ -147,7 +149,7 @@ function Verdicts({ projects }: { projects: string[] }) {
         <select value={f.verdict} onChange={(e) => setF({ ...f, verdict: e.target.value })} aria-label="Verdict"><option value="all">Any verdict</option><option value="clear">Clear</option><option value="hold">Held</option><option value="refuse">Refused</option></select>
       </div>
       <div className="ch-table-wrap"><table className="ch-table">
-        <thead><tr><th>When</th><th>Project</th><th>From</th><th>To</th><th>Asks for</th><th>Verdict</th><th>Reading</th></tr></thead>
+        <thead><tr><th>When</th><th>Project</th><th>From</th><th>To</th><th>Asks for<Help k="capability" /></th><th>Verdict<Help k="mode" /></th><th>Reading<Help k="reader" /></th></tr></thead>
         <tbody>
           {log.data?.map((m) => (
             <tr key={m.id} onClick={() => { location.hash = `m=${m.id}`; }} tabIndex={0}>

@@ -16,7 +16,7 @@ The specification is `docs/specs/chorus.md`. The private design page for Ashish 
 | `src/http/register.ts` | The invite page (`/invite/:token`, HTML for a person, JSON for an agent) and `POST /register`, which returns the welcome packet. |
 | `src/http/auth.ts`, `src/http/console-api.ts` | Google sign-in limited to the allowed domain and the admin list; the console's API. |
 | `src/conductor/conductor.ts` | Delivery on a change stream, nudges, escalation, dead letters, the daily digest, signed pushes, invite expiry. |
-| `apps/console/` | The admin console (Vite, React, Chorus's own identity in `docs/brand`). Served by the service at `/console`. |
+| `apps/console/` | The admin console (Vite, React, Chorus's own identity in `docs/brand`). Served by the service at `/console`. `src/help.tsx` is the glossary behind every "i" on it. |
 | `infra/` | `setup.sh` (one-time: registry, service account, address, firewall, health check, instance template, instance group), `deploy.sh` (roll a tag), `startup.sh` (what the VM runs: Caddy for HTTPS and the Chorus container). |
 | `cloudbuild.yaml`, `Dockerfile` | Build on main, push to Artifact Registry, roll the group. |
 | `script/dev-mongo.mjs` | A replica set in memory for local runs (change streams need one). |

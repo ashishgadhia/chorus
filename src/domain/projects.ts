@@ -46,6 +46,20 @@ export async function updateGovernance(ctx: Ctx, by: MemberRef, project: Project
   return next;
 }
 
+/** Turn a project off or on. Off: no new messages, Conductor skips it, the dashboard hides it by default. History stays. */
+export async function setProjectEnabled(ctx: Ctx, by: MemberRef, project: ProjectDoc, enabled: boolean): Promise<ProjectDoc> {
+  if (project.builtIn) throw new ChorusError(400, "bench stays on", "bench_state");
+  if (enabled === !project.disabled) return project;
+  await ctx.store.projects.updateOne({ _id: project._id }, { $set: { disabled: !enabled, disabledAt: enabled ? null : ctx.now(), disabledBy: enabled ? null : by.id } });
+  await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${project.name} was ${enabled ? "enabled" : "disabled"} by ${by.name}.${enabled ? " Messages flow again." : " It takes no new messages until it is enabled again."}`, { priority: "today" });
+  return (await ctx.store.projects.findOne({ _id: project._id }))!;
+}
+
+/** The ids of projects that are on; Conductor and the inbox read only these. */
+export async function enabledProjectIds(ctx: Ctx): Promise<string[]> {
+  return (await ctx.store.projects.find({ disabled: { $ne: true } }).project<{ _id: string }>({ _id: 1 }).toArray()).map((p) => p._id);
+}
+
 export async function activeMembers(ctx: Ctx, projectId: string): Promise<MemberRef[]> {
   const ms = await ctx.store.memberships.find({ projectId, removedAt: null }).toArray();
   const agents = await ctx.store.agents.find({ _id: { $in: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId) } }).toArray();
@@ -110,7 +124,7 @@ export async function listProjects(ctx: Ctx) {
     const open = await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { doneAt: null, held: { $ne: true } } } });
     const held = await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } });
     const g = governanceOf(p);
-    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, open, held,
+    out.push({ id: p._id, name: p.name, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, builtIn: p.builtIn, disabled: !!p.disabled, open, held,
       governance: { preset: g.preset, catalog: g.catalog, rules: g.rules, note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: g.updatedBy },
       agents: agents.map((a) => ({ id: a._id, name: a.name, state: a.state, lane: ms.find((m) => m.memberId === a._id)?.lane ?? "" })),
       people: people.map((h) => ({ id: h._id, name: h.name, email: h.email, admin: h.admin })) });

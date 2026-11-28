@@ -7,7 +7,7 @@ import type { Ctx } from "./context.js";
 import { nextMessageId } from "../db.js";
 import { findSecretShape } from "./secrets-screen.js";
 import { BENCH, CHORUS_SENDER, CONDUCTOR_SENDER, ChorusError, KINDS, PRIORITIES, type GovernanceRecord, type Kind, type MemberRef, type MessageDoc, type PersonDoc, type Priority, type Recipient, type ProjectDoc } from "./types.js";
-import { activeMembers, projectByName, projectsOf, isMember, governanceOf, laneOf } from "./projects.js";
+import { activeMembers, projectByName, projectsOf, isMember, governanceOf, laneOf, enabledProjectIds } from "./projects.js";
 import { getSettings } from "./settings.js";
 import { evaluate, type EvalRecipient } from "./governance.js";
 import { deliverRecipient } from "./delivery.js";
@@ -102,6 +102,7 @@ export async function send(ctx: Ctx, from: MemberRef, input: SendInput, opts: { 
   const project = await projectByName(ctx, input.project);
   if (!project) throw new ChorusError(404, `no project named ${input.project}`, "no_project");
   if (!opts.system && !(await isMember(ctx, project._id, from)) && !(await isAdmin(ctx, from))) throw new ChorusError(403, `${from.name} is not a member of ${project.name}`, "not_a_member");
+  if (!opts.system && project.disabled) throw new ChorusError(409, `${project.name} is disabled; it takes no new messages until an admin enables it`, "project_disabled");
   if (input.kind === "directive" && from.kind !== "person") throw new ChorusError(403, "a directive is accepted only from a person; send a request", "directive_from_agent");
   const secret = findSecretShape(input.text);
   if (secret) throw new ChorusError(422, `the text looks like it contains ${secret}; the bus carries names, never values`, "secret_shape");
@@ -207,7 +208,7 @@ export type MessageView = ReturnType<typeof viewFor>;
 
 /** Mark what is waiting for this member as delivered, unless the member or the bench is paused. Returns the count. */
 export async function deliverTo(ctx: Ctx, me: MemberRef): Promise<number> {
-  const docs = await ctx.store.messages.find({ recipients: { $elemMatch: { id: me.id, kind: me.kind, deliveredAt: null, held: { $ne: true }, refused: { $ne: true }, deniedAt: null } } }).toArray();
+  const docs = await ctx.store.messages.find({ projectId: { $in: await enabledProjectIds(ctx) }, recipients: { $elemMatch: { id: me.id, kind: me.kind, deliveredAt: null, held: { $ne: true }, refused: { $ne: true }, deniedAt: null } } }).toArray();
   let n = 0;
   const settings = await getSettings(ctx);
   for (const m of docs) { const r = m.recipients.find((x) => x.id === me.id && x.kind === me.kind)!; if (await deliverRecipient(ctx, m, r, { benchPaused: settings.benchPaused })) n++; }

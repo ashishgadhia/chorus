@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref } from "../domain/agents.js";
-import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf } from "../domain/projects.js";
+import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
 import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
@@ -85,6 +85,12 @@ export function consoleApi(ctx: Ctx): Router {
 
   r.get("/projects", wrap(async (_req, res) => { res.json(await listProjects(ctx)); }));
   r.post("/projects", requireCreator, wrap(async (req, res) => { const p = await createProject(ctx, req.session!.me, body(z.object({ name: z.string(), ownerEmail: z.string().email() }), req.body)); res.status(201).json({ id: p._id, name: p.name }); }));
+  r.post("/projects/:name/enabled", requireCreator, wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const { enabled } = body(z.object({ enabled: z.boolean() }), req.body);
+    const next = await setProjectEnabled(ctx, req.session!.me, p, enabled);
+    res.json({ id: next._id, name: next.name, disabled: !!next.disabled });
+  }));
   r.post("/projects/:name/people", requireCreator, wrap(async (req, res) => {
     const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
     const { email } = body(z.object({ email: z.string().email() }), req.body);
@@ -107,7 +113,7 @@ export function consoleApi(ctx: Ctx): Router {
       const g = governanceOf(p);
       const held = await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } });
       const refused = await ctx.store.messages.countDocuments({ projectId: p._id, "governance.verdict": "refuse" });
-      out.push({ id: p._id, name: p.name, builtIn: p.builtIn, owner: name(p.ownerId), preset: g.preset, catalog: g.catalog, rules: g.rules.map((x) => ({ ...x, approverNames: (x.approvers ?? []).map(name) })), note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: name(g.updatedBy), held, refused });
+      out.push({ id: p._id, name: p.name, builtIn: p.builtIn, disabled: !!p.disabled, owner: name(p.ownerId), preset: g.preset, catalog: g.catalog, rules: g.rules.map((x) => ({ ...x, approverNames: (x.approvers ?? []).map(name) })), note: g.note, classifier: g.classifier, updatedAt: g.updatedAt, updatedBy: name(g.updatedBy), held, refused });
     }
     res.json({ projects: out, defaults: { catalog: DEFAULT_CATALOG, presets: PRESETS }, classifierModel: ctx.config.CLASSIFIER_MODEL, classifierOn: !!ctx.classify, me: { id: req.session!.person._id } });
   }));
@@ -146,7 +152,7 @@ export function consoleApi(ctx: Ctx): Router {
     const projectViews = [];
     for (const p of projects) {
       const ms = memberships.filter((m) => m.projectId === p._id);
-      projectViews.push({ id: p._id, name: p.name, builtIn: p.builtIn, owner: pname(p.ownerId), preset: governanceOf(p).preset,
+      projectViews.push({ id: p._id, name: p.name, builtIn: p.builtIn, disabled: !!p.disabled, owner: pname(p.ownerId), preset: governanceOf(p).preset,
         agents: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId), people: ms.filter((m) => m.memberKind === "person").map((m) => pname(m.memberId)),
         counts: { messages: await ctx.store.messages.countDocuments({ projectId: p._id, createdAt: { $gte: since } }), open: await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { ackedAt: null, deliveredAt: { $ne: null } } } }), held: await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } }), refused: await ctx.store.messages.countDocuments({ projectId: p._id, "governance.verdict": "refuse", createdAt: { $gte: since } }) } });
     }

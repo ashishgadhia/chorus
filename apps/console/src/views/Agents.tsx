@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api, useResource, fmt, ago, type Me, type AgentView, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
+import { Help } from "../help";
 
 const STATE_ICON: Record<string, string> = { active: "pulse", invited: "invite", paused: "pause", revoked: "revoke", expired: "clock" };
 
@@ -18,14 +19,14 @@ export function Agents({ me }: { me: Me }) {
   return (
     <section className="ch-view">
       <div className="ch-head">
-        <div className="title"><p className="kicker"><Icon name="agent" size={14} />Who is on Chorus</p><h1>Agents</h1>
+        <div className="title"><p className="kicker"><Icon name="agent" size={14} />Who is on Chorus</p><h1>Agents<Help k="agents" /></h1>
           {roster.data && roster.data.length > 0 && <p className="muted small">{Object.entries(counts).filter(([, n]) => n).map(([s, n]) => `${n} ${s}`).join(" · ")}</p>}
         </div>
         {me.creator && <button className="btn" onClick={() => setCreate(true)}><Icon name="plus" size={16} />Create and invite</button>}
       </div>
       {roster.error && <p className="err">{roster.error}</p>}
       <div className="ch-table-wrap"><table className="ch-table">
-        <thead><tr><th>Agent</th><th>State</th><th>Owner</th><th>Projects</th><th>Last seen</th><th>Open</th><th>Runs as</th></tr></thead>
+        <thead><tr><th>Agent</th><th>State<Help k="agent-state" /></th><th>Owner<Help k="owner" /></th><th>Projects<Help k="lane" /></th><th>Last seen<Help k="last-seen" /></th><th>Open<Help k="open" /></th><th>Runs as<Help k="runs-as" /></th></tr></thead>
         <tbody>
           {roster.data?.map((a) => (
             <tr key={a.id} onClick={() => setOpen(a.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(a.id)}>
@@ -80,7 +81,7 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
           {a.introduction && <><dt>Model</dt><dd>{a.introduction.model}</dd><dt>Runtime</dt><dd>{a.introduction.runtime}</dd><dt>Can</dt><dd>{a.introduction.capabilities.join(", ") || "—"}</dd><dt>Woken</dt><dd>{a.introduction.wake.kind === "push" ? `push to ${a.introduction.wake.address}` : "reads at session start"}</dd>{a.introduction.about && <><dt>About</dt><dd>{a.introduction.about}</dd></>}</>}
           <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className="pill">{p.name}{p.lane ? ` · ${p.lane}` : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
         </dl>
-        <h3>Actions</h3>
+        <h3>Actions<Help k="pause" /></h3>
         <div className="ch-actions">
           <input id="reason" placeholder="Reason (goes on the notice)" value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="row">

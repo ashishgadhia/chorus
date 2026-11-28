@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView } from "../api";
 import { Icon, Avatar } from "../icons";
+import { Help } from "../help";
 
 export function DeadLetters({ me }: { me: Me }) {
   const dead = useResource<MessageView[]>("/dead-letters", 20000);
@@ -11,7 +12,7 @@ export function DeadLetters({ me }: { me: Me }) {
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await dead.reload(); } catch (e) { setErr((e as Error).message); } };
   return (
     <section className="ch-view">
-      <div className="ch-head"><div className="title"><p className="kicker"><Icon name="dead" size={14} />Nobody answered</p><h1>Dead letters</h1></div></div>
+      <div className="ch-head"><div className="title"><p className="kicker"><Icon name="dead" size={14} />Nobody answered</p><h1>Dead letters<Help k="dead-letters" /></h1></div></div>
       {dead.error && <p className="err">{dead.error}</p>}
       {dead.data && !dead.data.length && <div className="ch-card"><div className="ch-empty"><span className="glyph" style={{ background: "var(--signal-soft)", color: "var(--signal)" }}><Icon name="check" size={22} /></span><strong>Nothing is stuck.</strong><span>{me.name}, the bench is current.</span></div></div>}
       <div className="ch-cards">
@@ -26,6 +27,7 @@ export function DeadLetters({ me }: { me: Me }) {
                 <button className="btn secondary" onClick={act(() => api("POST", `/dead-letters/${m.id}/redeliver`))}><Icon name="resend" size={14} />Re-deliver</button>
                 <input placeholder="Reassign to (a member's name)" value={to[m.id] ?? ""} onChange={(e) => setTo({ ...to, [m.id]: e.target.value })} aria-label="Reassign to" />
                 <button className="btn secondary" disabled={!to[m.id]} onClick={act(() => api("POST", `/dead-letters/${m.id}/reassign`, { to: to[m.id] }))}><Icon name="arrow" size={14} />Reassign</button>
+                <Help k="dead-actions" />
               </div>
               <div className="row">
                 <input placeholder="Resolution" value={res[m.id] ?? ""} onChange={(e) => setRes({ ...res, [m.id]: e.target.value })} aria-label="Resolution" />

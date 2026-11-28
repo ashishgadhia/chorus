@@ -1,12 +1,13 @@
 // The dashboard: what is up, what moved, what waits. Status tiles, the topology of projects and the agents under
 // them with a light per agent (green: alive, yellow: quiet, red: paused or revoked, grey: not yet registered),
 // throughput over the last hours, and the busiest senders. Every node drills into Messages.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useResource, fmt, ago, type Me } from "../api";
 import { Icon, Avatar } from "../icons";
+import { Help } from "../help";
 
 interface AgentStat { id: string; name: string; state: string; light: "green" | "yellow" | "red" | "grey"; lastSeen: string | null; owner: string; open: number; model: string | null; projects: Array<{ id: string; name: string; lane: string }> }
-interface ProjectStat { id: string; name: string; builtIn: boolean; owner: string; preset: string; agents: string[]; people: string[]; counts: { messages: number; open: number; held: number; refused: number } }
+interface ProjectStat { id: string; name: string; builtIn: boolean; disabled: boolean; owner: string; preset: string; agents: string[]; people: string[]; counts: { messages: number; open: number; held: number; refused: number } }
 interface Series { t: string; total: number; system: number; byKind: Record<string, number>; held: number; refused: number }
 interface Stats { now: string; hours: number; bucketMs: number; agents: AgentStat[]; projects: ProjectStat[]; series: Series[]; busiest: Array<{ name: string; kind: string; count: number }>; totals: { agents: number; green: number; yellow: number; red: number; grey: number; people: number; messages: number; conversation: number; held: number; deadLetters: number; refused: number; benchPaused: boolean } }
 
@@ -15,36 +16,39 @@ const LIGHT_WORD: Record<string, string> = { green: "alive", yellow: "quiet", re
 
 export function Dashboard({ me }: { me: Me }) {
   const [hours, setHours] = useState(24);
+  const [hideDisabled, setHideDisabled] = useState<boolean>(() => { try { return localStorage.getItem("chorus-hide-disabled") !== "0"; } catch { return true; } });
+  useEffect(() => { try { localStorage.setItem("chorus-hide-disabled", hideDisabled ? "1" : "0"); } catch { /* fine without */ } }, [hideDisabled]);
   const s = useResource<Stats>(`/stats?hours=${hours}`, 20000);
-  if (!s.data) return <section className="ch-view"><div className="ch-head"><div className="title"><p className="kicker"><Icon name="pulse" size={14} />At a glance</p><h1>Dashboard</h1></div></div><p className="muted">{s.error ?? "Reading the bench…"}</p></section>;
+  if (!s.data) return <section className="ch-view"><div className="ch-head"><div className="title"><p className="kicker"><Icon name="pulse" size={14} />At a glance</p><h1>Dashboard<Help k="dashboard" /></h1></div></div><p className="muted">{s.error ?? "Reading the bench…"}</p></section>;
   const d = s.data;
+  const live = d.projects.filter((p) => !p.builtIn && !p.disabled).length, off = d.projects.filter((p) => !p.builtIn && p.disabled).length;
   return (
     <section className="ch-view">
       <div className="ch-head">
-        <div className="title"><p className="kicker"><Icon name="pulse" size={14} />At a glance</p><h1>Dashboard</h1><p className="muted small">{me.name}, the bench as of {fmt(d.now)}.{d.totals.benchPaused ? " The bench is paused." : ""}</p></div>
-        <div className="ch-tabs" role="tablist">{[6, 24, 72, 168].map((h) => <button key={h} role="tab" aria-selected={hours === h} className={hours === h ? "on" : ""} onClick={() => setHours(h)}>{h < 48 ? `${h} h` : `${h / 24} d`}</button>)}</div>
+        <div className="title"><p className="kicker"><Icon name="pulse" size={14} />At a glance</p><h1>Dashboard<Help k="dashboard" /></h1><p className="muted small">{me.name}, the bench as of {fmt(d.now)}.{d.totals.benchPaused ? " The bench is paused." : ""}</p></div>
+        <div className="ch-tabs-row"><div className="ch-tabs" role="tablist">{[6, 24, 72, 168].map((h) => <button key={h} role="tab" aria-selected={hours === h} className={hours === h ? "on" : ""} onClick={() => setHours(h)}>{h < 48 ? `${h} h` : `${h / 24} d`}</button>)}</div><Help k="window" /></div>
       </div>
 
       <div className="ch-tiles">
-        <a className="ch-tile" href="#agents"><span className="label"><Icon name="agent" size={14} /> Agents</span><span className="value">{d.totals.agents}</span><span className="sub lights"><span className="light green" />{d.totals.green} alive <span className="light yellow" />{d.totals.yellow} quiet <span className="light red" />{d.totals.red} stopped {d.totals.grey > 0 && <><span className="light grey" />{d.totals.grey} invited</>}</span></a>
-        <a className="ch-tile" href="#messages"><span className="label"><Icon name="inbox" size={14} /> Messages, last {hours < 48 ? `${hours} h` : `${hours / 24} d`}</span><span className="value">{d.totals.messages}</span><span className="sub">{d.totals.conversation} between members · {d.totals.messages - d.totals.conversation} from Chorus and Conductor</span><Spark series={d.series} /></a>
-        <a className={`ch-tile ${d.totals.held ? "attention" : ""}`} href="#governance"><span className="label"><Icon name="shield" size={14} /> Awaiting approval</span><span className="value">{d.totals.held}</span><span className="sub">{d.totals.refused} refused by policy in the window</span></a>
-        <a className={`ch-tile ${d.totals.deadLetters ? "danger" : ""}`} href="#dead-letters"><span className="label"><Icon name="dead" size={14} /> Dead letters</span><span className="value">{d.totals.deadLetters}</span><span className="sub">escalated, not yet acknowledged</span></a>
+        <a className="ch-tile" href="#agents"><span className="label"><Icon name="agent" size={14} /> Agents<Help k="tile-agents" /></span><span className="value">{d.totals.agents}</span><span className="sub lights"><span className="light green" />{d.totals.green} alive <span className="light yellow" />{d.totals.yellow} quiet <span className="light red" />{d.totals.red} stopped {d.totals.grey > 0 && <><span className="light grey" />{d.totals.grey} invited</>}</span></a>
+        <a className="ch-tile" href="#messages"><span className="label"><Icon name="inbox" size={14} /> Messages, last {hours < 48 ? `${hours} h` : `${hours / 24} d`}<Help k="tile-messages" /></span><span className="value">{d.totals.messages}</span><span className="sub">{d.totals.conversation} between members · {d.totals.messages - d.totals.conversation} from Chorus and Conductor</span><Spark series={d.series} /></a>
+        <a className={`ch-tile ${d.totals.held ? "attention" : ""}`} href="#governance"><span className="label"><Icon name="shield" size={14} /> Awaiting approval<Help k="tile-held" /></span><span className="value">{d.totals.held}</span><span className="sub">{d.totals.refused} refused by policy in the window</span></a>
+        <a className={`ch-tile ${d.totals.deadLetters ? "danger" : ""}`} href="#dead-letters"><span className="label"><Icon name="dead" size={14} /> Dead letters<Help k="dead-letters" /></span><span className="value">{d.totals.deadLetters}</span><span className="sub">escalated, not yet acknowledged</span></a>
       </div>
 
       <div className="ch-panel">
-        <header><h2><Icon name="project" size={16} /> Topology</h2><span className="muted small">Chorus conducts {d.projects.filter((p) => !p.builtIn).length} projects with {d.totals.agents} agents and {d.totals.people} people. Click a node to open its messages.</span></header>
-        <Topology d={d} />
+        <header><h2><Icon name="project" size={16} /> Topology<Help k="topology" /></h2><span className="muted small">Chorus conducts {live} {live === 1 ? "project" : "projects"}{off ? ` (${off} disabled)` : ""} with {d.totals.agents} agents and {d.totals.people} people. Click a node to open its messages.</span>{off > 0 && <label className="check tools"><input type="checkbox" checked={hideDisabled} onChange={(e) => setHideDisabled(e.target.checked)} /> Hide disabled projects<Help k="hide-disabled" /></label>}</header>
+        <Topology d={d} hideDisabled={hideDisabled} />
       </div>
 
       <div className="ch-two">
         <div className="ch-panel">
-          <header><h2><Icon name="pulse" size={16} /> Throughput</h2><span className="muted small">messages per {d.bucketMs >= 86400000 ? "day" : "hour"}, by kind</span></header>
+          <header><h2><Icon name="pulse" size={16} /> Throughput<Help k="throughput" /></h2><span className="muted small">messages per {d.bucketMs >= 86400000 ? "day" : "hour"}, by kind</span></header>
           <Throughput series={d.series} bucketMs={d.bucketMs} />
           <div className="legend">{Object.entries(KIND_COLOR).map(([k, c]) => <span key={k}><i style={{ background: c }} />{k}</span>)}<span><i style={{ background: "var(--danger)" }} />refused</span></div>
         </div>
         <div className="ch-panel">
-          <header><h2><Icon name="people" size={16} /> Busiest</h2><span className="muted small">senders in the window, Chorus and Conductor aside</span></header>
+          <header><h2><Icon name="people" size={16} /> Busiest<Help k="busiest" /></h2><span className="muted small">senders in the window, Chorus and Conductor aside</span></header>
           <ul className="ch-members">{d.busiest.map((b) => <li key={b.kind + b.name}><Avatar name={b.name} kind={b.kind as "agent" | "person"} size={22} /><a href={`#messages=member:${encodeURIComponent(b.name)}`}>{b.name}</a><span className="muted">{b.count}</span><span className="bar"><i style={{ width: `${Math.round((b.count / Math.max(1, d.busiest[0]?.count ?? 1)) * 100)}%` }} /></span></li>)}{!d.busiest.length && <li className="faint">nothing yet in this window</li>}</ul>
           <h3>Agents</h3>
           <ul className="ch-members">{d.agents.map((a) => <li key={a.id}><span className={`light ${a.light}`} title={LIGHT_WORD[a.light]} /><Avatar name={a.name} kind="agent" size={22} /><a href={`#messages=member:${encodeURIComponent(a.name)}`}>{a.name}</a><span className="muted small">{a.state} · {a.lastSeen ? `seen ${ago(a.lastSeen)}` : "never seen"}{a.open ? ` · ${a.open} open` : ""}</span></li>)}</ul>
@@ -70,8 +74,9 @@ function Spark({ series }: { series: Series[] }) {
 }
 
 /** Projects as a column, agents fanned to the right of each; the root on the left. Positions computed, drawn as SVG. */
-function Topology({ d }: { d: Stats }) {
-  const projects = d.projects.filter((p) => !p.builtIn);
+function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
+  const projects = d.projects.filter((p) => !p.builtIn && !(hideDisabled && p.disabled));
+  const hidden = d.projects.filter((p) => !p.builtIn && p.disabled).length;
   const agentsOf = (p: ProjectStat) => p.agents.map((id) => d.agents.find((a) => a.id === id)).filter(Boolean) as AgentStat[];
   const rowH = 44, projGap = 18, left = 40, px = 300, ax = 620, w = 960;
   const rows: Array<{ p: ProjectStat; y: number; agents: Array<{ a: AgentStat; y: number }> }> = [];
@@ -85,26 +90,28 @@ function Topology({ d }: { d: Stats }) {
   }
   const h = Math.max(140, y + 10);
   const rootY = h / 2;
-  if (!projects.length) return <div className="ch-empty"><span className="glyph"><Icon name="project" size={22} /></span><strong>No projects yet.</strong><span>Create one and add agents to see the topology.</span></div>;
+  if (!projects.length) return hidden
+    ? <div className="ch-empty"><span className="glyph"><Icon name="pause" size={22} /></span><strong>Every project is disabled.</strong><span>Untick "Hide disabled projects" to see {hidden === 1 ? "it" : "them"}, dimmed.</span></div>
+    : <div className="ch-empty"><span className="glyph"><Icon name="project" size={22} /></span><strong>No projects yet.</strong><span>Create one and add agents to see the topology.</span></div>;
   return (
     <div className="ch-topology">
       <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light.">
-        {rows.map((r) => <path key={r.p.id} d={`M ${left + 110} ${rootY} C ${left + 200} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
-        {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} d={`M ${px + 230} ${r.y} C ${px + 300} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
+        {rows.map((r) => <path key={r.p.id} className={r.p.disabled ? "off" : ""} d={`M ${left + 110} ${rootY} C ${left + 200} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
+        {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 230} ${r.y} C ${px + 300} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
         <g className="node root"><rect x={left} y={rootY - 22} width="110" height="44" rx="12" /><text x={left + 55} y={rootY + 5} textAnchor="middle" className="title">Chorus</text></g>
         {rows.map((r) => (
           <a key={r.p.id} href={`#messages=project:${encodeURIComponent(r.p.name)}`}>
-            <g className="node project">
+            <g className={`node project ${r.p.disabled ? "off" : ""}`}>
               <rect x={px} y={r.y - 22} width="230" height="44" rx="12" />
               <text x={px + 14} y={r.y - 3} className="title">{r.p.name}</text>
-              <text x={px + 14} y={r.y + 14} className="sub">{r.p.preset} · {r.p.counts.messages} msgs{r.p.counts.open ? ` · ${r.p.counts.open} open` : ""}{r.p.counts.held ? ` · ${r.p.counts.held} held` : ""}</text>
-              {r.p.counts.held > 0 && <circle cx={px + 215} cy={r.y - 8} r="6" fill="var(--spot)" />}
+              <text x={px + 14} y={r.y + 14} className="sub">{r.p.disabled ? "disabled" : r.p.preset} · {r.p.counts.messages} msgs{r.p.counts.open ? ` · ${r.p.counts.open} open` : ""}{r.p.counts.held ? ` · ${r.p.counts.held} held` : ""}</text>
+              {r.p.counts.held > 0 && !r.p.disabled && <circle cx={px + 215} cy={r.y - 8} r="6" fill="var(--spot)" />}
             </g>
           </a>
         ))}
         {rows.flatMap((r) => r.agents.map((e) => (
           <a key={r.p.id + e.a.id} href={`#messages=member:${encodeURIComponent(e.a.name)}`}>
-            <g className="node agent">
+            <g className={`node agent ${r.p.disabled ? "off" : ""}`}>
               <rect x={ax} y={e.y - 17} width="300" height="34" rx="10" />
               <circle cx={ax + 16} cy={e.y} r="5" className={`light ${e.a.light}`} />
               <text x={ax + 30} y={e.y + 4} className="title">{e.a.name}</text>

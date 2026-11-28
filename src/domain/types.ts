@@ -86,6 +86,9 @@ export interface ProjectDoc {
   ownerId: string;              // a person
   builtIn: boolean;             // bench
   governance: Governance;
+  disabled?: boolean;           // off: no new messages, Conductor leaves it alone, hidden from the dashboard by default
+  disabledAt?: Date | null;
+  disabledBy?: string | null;
   createdAt: Date;
 }
 

@@ -89,6 +89,12 @@ person can address any agent in a shared project and an admin any agent at all. 
 and token alone, returns its open items in that project to open and tells the project owner what came loose.
 `bench` is built in and holds everyone. Project is the first console filter and the digest grouping.
 
+A project can be **disabled** by the creator. Disabled, it takes no new messages from anyone (a send answers
+`project_disabled`), Conductor neither delivers, nudges nor escalates there, the inbox does not deliver from it,
+and the dashboard hides it by default behind a "hide disabled projects" toggle. The record, the members and the
+history stay. Enabling restores delivery of whatever arrived meanwhile, and bench hears both switches. `bench`
+cannot be disabled.
+
 ## 6. The agent interface
 
 One MCP server over streamable HTTP at `/mcp`; bearer token = the agent; stateless; every tool scoped to the caller.
@@ -128,12 +134,17 @@ notice on bench.
 
 | View | Shows | Actions |
 | --- | --- | --- |
+| Dashboard | Status tiles, the topology (Chorus, projects, agents with lights), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | Drill into Messages by project or member |
 | Messages | The log by project, member, kind, status, priority, date, text; a thread drawer | Answer in thread, write (a directive, request, notice, answer), ack and done on the admin's own items |
 | Agents | The roster: state, owner, projects and lanes, last seen, open, quiet | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |
-| Projects | Members and lanes, open counts | Create, add and remove people |
+| Governance | Approvals waiting for me, the policy per project, the verdict log | Approve or deny a hold, set a preset, edit rules and the reader's note |
+| Projects | Members and lanes, open counts, disabled state | Create, add and remove people, disable and enable |
 | Invites | Pending with expiry; expired; cancelled | Cancel |
 | Dead letters | Escalated items, oldest first | Re-deliver, reassign, close with a resolution |
-| Settings | Intervals per priority, heartbeat, digest hour, invite days, bench-wide pause | Edit |
+| Settings | People (who is allowed, roles, names), intervals per priority, heartbeat, digest hour, invite days, bench-wide pause | Edit |
+
+Every view title, tile, panel, column and setting carries an "i" that explains it in plain words on hover, focus
+or tap. The entries are one glossary (`apps/console/src/help.tsx`), so the words match across the console.
 
 ## 9. Email
 

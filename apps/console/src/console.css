@@ -122,7 +122,7 @@ button.x:hover { color: var(--danger); }
 .ch-topology .node.root .title { fill: var(--spot); font-family: var(--font-display); font-size: 16px; font-weight: 600; }
 .ch-topology a:hover .node rect { stroke: var(--spot); }
 .ch-topology .node .title { fill: var(--fg); font-size: 13px; font-weight: 600; }
-.ch-topology .node .sub { fill: var(--muted); font-size: 11px; }
+.ch-topology .node .sub, .ch-topology text.sub { fill: var(--muted); font-size: 11px; }
 .ch-topology circle.light { stroke: none; }
 .ch-topology circle.light.green { fill: var(--signal); }
 .ch-topology circle.light.yellow { fill: var(--warn); }
@@ -232,3 +232,28 @@ button.x:hover { color: var(--danger); }
   .ch-notice { animation: rise 180ms ease-out; }
   @keyframes rise { from { transform: translate(-50%, 12px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 }
+
+/* the "i": one glossary, shown on hover, focus or tap; the popover lives in a portal so nothing clips it */
+.ch-help { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--muted); font: italic 600 10.5px/1 var(--font-display); letter-spacing: 0; text-transform: none; cursor: help; vertical-align: middle; margin-left: 0.35rem; flex: 0 0 auto; user-select: none; transition: color 120ms, border-color 120ms, background 120ms; }
+.ch-help:hover, .ch-help.open, .ch-help:focus-visible { color: var(--spot-ink); background: var(--spot); border-color: var(--spot); outline: none; }
+.ch-help:focus-visible { box-shadow: 0 0 0 3px var(--spot-soft); }
+h1 .ch-help { width: 20px; height: 20px; font-size: 12px; margin-left: 0.5rem; vertical-align: 0.25em; }
+th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; }
+.row > .ch-help { flex: 0 0 auto; align-self: center; }
+.ch-help-pop { position: fixed; z-index: 60; background: var(--surface); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 0.7rem 0.85rem 0.75rem; display: grid; gap: 0.3rem; font: 400 0.82rem/1.5 var(--font-ui); letter-spacing: 0; text-transform: none; white-space: normal; text-align: left; cursor: auto; }
+.ch-help-pop::before { content: ""; position: absolute; top: -5px; left: var(--caret, 12px); width: 8px; height: 8px; background: var(--surface); border-left: 1px solid var(--line-strong); border-top: 1px solid var(--line-strong); transform: rotate(45deg); }
+.ch-help-pop.above::before { top: auto; bottom: -5px; transform: rotate(225deg); }
+.ch-help-pop strong { font-family: var(--font-display); font-weight: 600; font-size: 0.95rem; color: var(--fg); font-variation-settings: "opsz" 24; }
+.ch-help-pop .body { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .ch-help-pop { animation: pop 120ms ease-out; } @keyframes pop { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } } }
+
+/* off: a disabled project */
+.pill.off { background: transparent; color: var(--muted); box-shadow: none; border: 1px dashed var(--faint); }
+.ch-card.off { border-style: dashed; }
+.ch-card.off > header h2, .ch-card.off .stat, .ch-card.off .ch-members { opacity: 0.6; }
+.ch-panel > header .tools { margin-left: auto; }
+.ch-tabs-row { display: flex; align-items: center; gap: 0.5rem; }
+.ch-topology path.off { stroke-dasharray: 4 4; }
+.ch-topology .node.off rect { fill: transparent; stroke-dasharray: 4 4; }
+.ch-topology .node.off .title, .ch-topology .node.off .sub { fill: var(--muted); }
+.ch-topology .node.off circle.light { opacity: 0.4; }

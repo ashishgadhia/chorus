@@ -7,6 +7,7 @@ import { CONDUCTOR_SENDER, BENCH, type Kind, type MessageDoc, type Priority } fr
 import { getSettings } from "../domain/settings.js";
 import { systemNotice } from "../domain/messages.js";
 import { expireInvites } from "../domain/agents.js";
+import { enabledProjectIds } from "../domain/projects.js";
 import { deliverRecipient } from "../domain/delivery.js";
 
 const NEEDS_ACK: Kind[] = ["directive", "request", "question"];
@@ -25,7 +26,7 @@ export class Conductor {
     if (this.opts.changeStream !== false) {
       try {
         this.stream = this.ctx.store.messages.watch([{ $match: { operationType: "insert" } }], { fullDocument: "updateLookup" });
-        this.stream.on("change", (ev) => { const doc = (ev as { fullDocument?: MessageDoc }).fullDocument; if (doc) this.deliver(doc).catch((e) => this.ctx.log.error({ err: e?.message, id: doc._id }, "conductor arrival failed")); });
+        this.stream.on("change", (ev) => { const doc = (ev as { fullDocument?: MessageDoc }).fullDocument; if (doc) this.deliverIfOn(doc).catch((e) => this.ctx.log.error({ err: e?.message, id: doc._id }, "conductor arrival failed")); });
         this.stream.on("error", (e) => this.ctx.log.warn({ err: e?.message }, "change stream error; the timer still delivers"));
       } catch (e) {
         this.ctx.log.warn({ err: (e as Error)?.message }, "no change stream (standalone server?); delivery runs on the timer");
@@ -37,6 +38,12 @@ export class Conductor {
   async stop() {
     if (this.timer) clearInterval(this.timer);
     if (this.stream) await this.stream.close().catch(() => {});
+  }
+
+  private async deliverIfOn(m: MessageDoc) {
+    const p = await this.ctx.store.projects.findOne({ _id: m.projectId });
+    if (p?.disabled) return;
+    await this.deliver(m);
   }
 
   /** Deliver to every recipient who can receive now: not held, not refused, not denied, agent active, bench not paused. */
@@ -55,10 +62,11 @@ export class Conductor {
       const settings = await getSettings(this.ctx);
       const now = this.ctx.now();
       let delivered = 0;
-      const undelivered = await this.ctx.store.messages.find({ recipients: { $elemMatch: { deliveredAt: null, held: { $ne: true }, refused: { $ne: true }, deniedAt: null } } }).sort({ seq: 1 }).limit(500).toArray();
+      const on = await enabledProjectIds(this.ctx); // a disabled project is left alone: nothing delivered, nudged or escalated there
+      const undelivered = await this.ctx.store.messages.find({ projectId: { $in: on }, recipients: { $elemMatch: { deliveredAt: null, held: { $ne: true }, refused: { $ne: true }, deniedAt: null } } }).sort({ seq: 1 }).limit(500).toArray();
       for (const m of undelivered) delivered += await this.deliver(m, settings.benchPaused);
       let nudged = 0, escalated = 0;
-      const waiting = await this.ctx.store.messages.find({ kind: { $in: NEEDS_ACK }, recipients: { $elemMatch: { ackedAt: null, deliveredAt: { $ne: null } } } }).sort({ seq: 1 }).limit(500).toArray();
+      const waiting = await this.ctx.store.messages.find({ projectId: { $in: on }, kind: { $in: NEEDS_ACK }, recipients: { $elemMatch: { ackedAt: null, deliveredAt: { $ne: null } } } }).sort({ seq: 1 }).limit(500).toArray();
       for (const m of waiting) {
         const iv = settings.intervals[m.priority as Priority];
         for (const r of m.recipients) {

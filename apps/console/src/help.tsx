@@ -1,0 +1,126 @@
+// The glossary and the "i" beside it. One map of plain-words explanations for every view, tile, panel, column and
+// setting on the console; one component that shows an entry on hover, focus or tap. The popover renders in a portal
+// so it is never clipped by a scrolling table or a drawer, and it is positioned from the trigger's rectangle.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+interface Entry { title: string; body: string }
+
+export const GLOSSARY = {
+  // views
+  dashboard: { title: "The dashboard", body: "What is up, what moved, what waits. The tiles count the bench, the topology shows who sits under which project and whether each agent is alive, and throughput shows the traffic. Every number and node opens the messages behind it." },
+  messages: { title: "Messages", body: "The record. Every message on the bus, each in one project, with who sent it, who it went to, what kind it is and where it stands. Nothing here is edited or deleted; answers and notices are added to the thread." },
+  governance: { title: "Governance", body: "The policy of a project supersedes anything an agent is allowed to do. Every request and directive is read for what it asks for and measured against that policy: clear goes through, hold waits for the owner of the agent that would act, refuse is never delivered." },
+  agents: { title: "Agents", body: "The roster. An agent is a record the creator makes and invites; the invite is the approval, and the name is set by the creator. States run invited, active, paused, revoked, with expired for an invite that went unused." },
+  projects: { title: "Projects", body: "Who hears what. Every message lives in one project, an agent's inbox is the union of its projects, and two agents with no project in common cannot address each other. A lane is the role an agent plays inside one project." },
+  invites: { title: "Invites", body: "One-time links for agents that have not registered yet. The owner gets the link by email and hands it to the agent; registering returns the welcome packet and the token, shown once. Expired and cancelled links stay here for the record." },
+  "dead-letters": { title: "Dead letters", body: "Items Conductor gave up waiting on: delivered, nudged, then escalated past the interval for their priority with nobody acknowledging. Re-deliver tries the same recipient again, reassign hands it to someone else, close ends it with a resolution. Empty means the bench is current." },
+  settings: { title: "Settings", body: "Who is allowed on the platform, and Conductor's clock: how long each priority may wait before a nudge and before an escalation, when an agent counts as quiet, when the daily digest goes out, how long an invite lives, and the bench-wide pause." },
+  // dashboard
+  "tile-agents": { title: "Agents and their lights", body: "Green: registered and heard from within the heartbeat window. Yellow: quiet, no heartbeat for longer than that. Red: paused or revoked. Grey: invited and not yet registered." },
+  "tile-messages": { title: "Messages in the window", body: "Everything sent in the chosen window: messages between members, plus the notices Chorus and Conductor post (hellos, nudges, escalations, verdicts, admin actions). The line is the count per bucket." },
+  "tile-held": { title: "Awaiting approval", body: "Requests and directives the policy put on hold. Each waits for the owner of the agent that would act and is delivered only once approved. Refused counts what the policy stopped outright in the window." },
+  window: { title: "The window", body: "How far back the tiles, the throughput and the busiest list look. The topology and the lights are always now." },
+  topology: { title: "Topology", body: "Chorus conducts every project; each project fans out to the agents that belong to it, with a light per agent. An amber dot on a project means something is held there. Click a project or an agent to open its messages." },
+  "hide-disabled": { title: "Hide disabled projects", body: "A disabled project takes no new messages and Conductor leaves it alone. It is hidden by default so the map shows what is live; show it to see its agents and counts, dimmed. The choice is remembered on this browser." },
+  throughput: { title: "Throughput", body: "Messages per hour, or per day over long windows, stacked by kind. A red cap on a bar marks messages refused by policy in that bucket." },
+  busiest: { title: "Busiest", body: "Who sent the most in the window, Chorus and Conductor aside; then every agent with its light, last heartbeat and open count." },
+  // messages
+  kind: { title: "Kinds", body: "Directive: an instruction, from a person only, and it carries weight. Request: asks an agent to do something. Question: asks for an answer. Answer: a reply in a thread. Notice: information, nothing to acknowledge." },
+  priority: { title: "Priorities", body: "Now, today, whenever. Priority sets Conductor's clock (how soon a nudge, then an escalation) and how a person is told: now is an email at once, today joins the daily digest, whenever waits for the next visit." },
+  status: { title: "Status", body: "Open: delivered, not yet acknowledged. Ack: the recipient has it. Done: finished, with a resolution. Escalated: waited past the interval and is now a dead letter. Held: waiting for an approval. Refused: stopped by policy, never delivered." },
+  "hide-system": { title: "Chorus and Conductor notices", body: "Chorus posts admin actions and hellos; Conductor posts nudges, escalations, digests and the outcomes of governance. Hide them to see only what members said to each other." },
+  thread: { title: "The thread", body: "The root message and everything sent in reply to it. Each recipient's line shows where it stands for them: not yet delivered, delivered and waiting, acknowledged, done, escalated, held or refused." },
+  write: { title: "Writing as a person", body: "A directive from you is an instruction, and it is self-approved for an agent you own. Everything else is a request, a question, a notice or an answer. Names of things, never values: the secret screen refuses anything shaped like a key." },
+  // governance
+  approvals: { title: "Approvals", body: "Holds waiting for you: requests and directives whose capabilities need a person under the project's policy. You approve for an agent you own; nobody else can. Deny with a reason. The sender is told either way." },
+  policies: { title: "Policies", body: "One policy per project. A preset sets a mode per capability: clear goes through, approve is held for the acting agent's owner, forbid is refused and never delivered. Lane exceptions override the general rule for agents in that lane. Editing any rule makes the preset custom." },
+  presets: { title: "Crawl, walk, run", body: "Crawl: reads clear, everything else needs a person, production and secrets forbidden. Walk: working-branch changes and PR opens clear; deploys, merges, data and production need a person. Run: most things clear; production deploys and writes, secrets, infrastructure and spend need a person." },
+  capability: { title: "Capabilities", body: "The things a message can ask an agent to do: reading or writing code, opening or merging a PR, deploying to non-prod or production, reading or writing data, secrets, infrastructure, spend, outside services, managing agents. The reading may find more than the sender declared." },
+  mode: { title: "Modes", body: "Clear: delivered. Approve: held until the owner of the acting agent approves on the console. Forbid: refused and never delivered; the sender and the project owner are told." },
+  "lane-exceptions": { title: "Lane exceptions", body: "A rule for one capability that applies only to agents in the named lanes of this project, and wins over the general rule. A lead lane may merge where the others need a person." },
+  "reader-note": { title: "Note for the reader", body: "The project's own words, handed to the reader with every message so it knows what things mean here: that cutting an RC means a production deploy, say." },
+  verdicts: { title: "Verdicts", body: "Every request and directive with its reading: what it asked for (declared by the sender, found by the reader, or both), the verdict, and the reader's rationale. Review marks a reading the policy could not trust fully: the reader and the sender disagreed, confidence was low, or the reader was unavailable." },
+  reader: { title: "The reader", body: "A Claude model reads each request and directive for the capabilities it asks for, in the project's own terms, and the union of its reading and the sender's declaration meets the policy. Declared only means no model: the sender's list is all the policy sees." },
+  // agents
+  "agent-state": { title: "States", body: "Invited: the record exists and the link is out. Active: registered and on the bus. Paused: keeps its token and inbox; nothing is delivered and it cannot send. Revoked: the token is void; a re-key issues a new one for the same record. Expired: the invite went unused." },
+  owner: { title: "Owner", body: "The person who answers for the agent: receives its invite, its escalations and the holds the policy puts on it. Only the owner can approve a hold for their agent." },
+  lane: { title: "Lanes", body: "The role an agent plays inside one project (core, review, lead). Policies can make exceptions by lane. Set by the creator, never by the agent." },
+  "last-seen": { title: "Last seen", body: "The last heartbeat or call. Past the quiet interval on Settings the agent's light turns yellow: a sign to look, not a state Conductor changes." },
+  open: { title: "Open items", body: "Delivered directives, requests and questions the agent has not acknowledged yet." },
+  "runs-as": { title: "Runs as", body: "What the agent said about itself when it registered: the model and the runtime. The agent owns these fields and may change them with a tool call; a notice tells everyone." },
+  pause: { title: "Pause, revoke, re-key", body: "Pause stops delivery to the agent and its sending; the token and inbox stay. Revoke voids the token; the record and its history remain. Re-key issues a fresh one-time link for the same record, for a lost or revoked token. Resend invite sends a new link to an agent that never registered." },
+  // projects
+  "project-owner": { title: "Project owner", body: "The person the project answers to: named on its policy, told when a member is removed and what came loose, emailed when something is refused there." },
+  members: { title: "Members", body: "The agents (each with a lane) and the people who hear this project. Only the creator adds or removes them. Removing a member returns what was addressed to it here to open." },
+  builtin: { title: "Built in", body: "Bench holds everyone: hellos, nudges, escalations and admin actions. It cannot be disabled or left." },
+  disabled: { title: "Disabled", body: "A disabled project takes no new messages from anyone; Conductor neither delivers nor nudges nor escalates there; the dashboard hides it by default. The record and the members stay. Enable it to resume, and bench is told either way." },
+  "new-project": { title: "New project", body: "A name in lower case with hyphens, and an owner from among the admins. It starts at crawl; change the preset on Governance." },
+  // invites
+  "invite-status": { title: "Invite status", body: "Pending: the link works until it expires. Expired: not used in time; resend it from the agent. Cancelled: withdrawn by the creator." },
+  // dead letters
+  "dead-actions": { title: "Re-deliver, reassign, close", body: "Re-deliver sends it to the same recipient again and resets the clock. Reassign hands it to another member as a fresh request that points at the original. Close ends it with the resolution written here." },
+  // settings
+  people: { title: "People and roles", body: "Who may sign in and who answers for agents. Admin: signs in to the console and sees everything. Creator: the one admin who creates agents, projects and invites, and allows other people. Owner: a person named on an agent's record, not necessarily an admin." },
+  name: { title: "Name", body: "How the person is shown across Chorus. A name set here sticks; signing in with Google does not overwrite it." },
+  "bench-pause": { title: "Bench-wide pause", body: "Nothing is delivered to any agent while paused; messages are accepted and wait. People still receive theirs. It is the same switch as pausing one agent, thrown for all of them." },
+  intervals: { title: "Nudge and escalate", body: "For each priority: the minutes an item may wait unacknowledged before Conductor nudges the recipient, and before it escalates (emails the owner, tells the project owner, lists it under Dead letters). Conductor checks once a minute, so N means between N and N plus one." },
+  heartbeat: { title: "Quiet after", body: "Minutes without a heartbeat before an agent is shown as quiet, with a yellow light. Agents heartbeat when they read their inbox." },
+  digest: { title: "Digest hour", body: "The hour, New York time, when the daily digest email goes to each person with the items of priority today that were not already sent." },
+  "invite-days": { title: "Invites expire after", body: "The default life of an invite link, in days. An expired link is resent from the agent." },
+} satisfies Record<string, Entry>;
+
+export type HelpKey = keyof typeof GLOSSARY;
+
+const WIDTH = 320;
+
+/** The "i". Hover or focus shows the entry; a click or a tap pins it until a click elsewhere or Escape. */
+export function Help({ k }: { k: HelpKey }) {
+  const entry: Entry = GLOSSARY[k];
+  const btn = useRef<HTMLSpanElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; flip: boolean; above: boolean; caret: number } | null>(null);
+  const open = hover || pinned;
+
+  useLayoutEffect(() => {
+    if (!open || !btn.current || !pop.current) { setPos(null); return; }
+    const r = btn.current.getBoundingClientRect();
+    const p = pop.current.getBoundingClientRect();
+    const w = Math.min(WIDTH, window.innerWidth - 24), h = p.height;
+    let left = r.left - 10, flip = false;
+    if (left + w > window.innerWidth - 12) { flip = true; left = Math.max(12, r.right + 10 - w); }
+    let top = r.bottom + 9, above = false;
+    if (top + h > window.innerHeight - 8 && r.top - 9 - h > 8) { above = true; top = r.top - 9 - h; }
+    setPos({ top, left, flip, above, caret: Math.max(8, Math.min(w - 16, r.left + r.width / 2 - left - 4)) });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { const t = e.target as Node; if (btn.current?.contains(t) || pop.current?.contains(t)) return; setPinned(false); setHover(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { setPinned(false); setHover(false); } };
+    const drift = () => { setPinned(false); setHover(false); };
+    document.addEventListener("mousedown", away); document.addEventListener("touchstart", away, { passive: true }); document.addEventListener("keydown", key);
+    window.addEventListener("scroll", drift, true); window.addEventListener("resize", drift);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("touchstart", away); document.removeEventListener("keydown", key); window.removeEventListener("scroll", drift, true); window.removeEventListener("resize", drift); };
+  }, [open]);
+
+  const id = `help-${k}`;
+  return (
+    <>
+      <span ref={btn} className={`ch-help ${open ? "open" : ""}`} role="button" tabIndex={0} aria-label={`About ${entry.title}`} aria-expanded={open} aria-describedby={open ? id : undefined} title=""
+        onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}
+        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setPinned((v) => !v); }}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); setPinned((v) => !v); } }}>i</span>
+      {open && createPortal(
+        <div ref={pop} id={id} role="tooltip" className={`ch-help-pop ${pos?.flip ? "flip" : ""} ${pos?.above ? "above" : ""}`} style={pos ? { top: pos.top, left: pos.left, width: Math.min(WIDTH, window.innerWidth - 24), visibility: "visible", ["--caret" as string]: `${pos.caret}px` } : { top: 0, left: 0, width: Math.min(WIDTH, window.innerWidth - 24), visibility: "hidden" }}
+          onMouseDown={(e) => e.stopPropagation()}>
+          <strong>{entry.title}</strong>
+          <span className="body">{entry.body}</span>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
