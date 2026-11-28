@@ -57,7 +57,12 @@ export function requireCreator(req: Request, res: Response, next: NextFunction) 
 
 /** Admins come from configuration; the creator is one of them. Called at boot so the roster exists before anyone signs in. */
 export async function seedPeople(ctx: Ctx) {
-  for (const email of ctx.config.admins) await ensurePerson(ctx, email, { admin: true, creator: email === ctx.config.CREATOR_EMAIL.toLowerCase() });
+  for (const email of ctx.config.admins) {
+    const existing = await ctx.store.people.findOne({ email });
+    const creator = email === ctx.config.CREATOR_EMAIL.toLowerCase();
+    if (existing) { if (creator && (!existing.admin || !existing.creator)) await ctx.store.people.updateOne({ _id: existing._id }, { $set: { admin: true, creator: true } }); continue; }
+    await ensurePerson(ctx, email, { admin: true, creator });
+  }
 }
 
 export function authRouter(ctx: Ctx): Router {
@@ -94,7 +99,7 @@ export function authRouter(ctx: Ctx): Router {
       if (!payload.email_verified || hd !== cfg.ALLOWED_DOMAIN) { res.status(403).send(`Chorus is for ${cfg.ALLOWED_DOMAIN} accounts`); return; }
       const person = await ctx.store.people.findOne({ email });
       if (!person || !person.admin) { res.status(403).send("this account is not on the admin list"); return; }
-      if (payload.name && person.name === email.split("@")[0]) await ctx.store.people.updateOne({ _id: person._id }, { $set: { name: String(payload.name) } });
+      if (payload.name && !person.nameSet && person.name === email.split("@")[0]) await ctx.store.people.updateOne({ _id: person._id }, { $set: { name: String(payload.name) } });
       await issueCookie(ctx, res, person);
       res.redirect("/console");
     } catch (e) {

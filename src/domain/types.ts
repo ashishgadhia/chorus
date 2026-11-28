@@ -48,6 +48,7 @@ export interface PersonDoc {
   email: string;                // unique, lower-cased
   admin: boolean;
   creator: boolean;
+  nameSet?: boolean;            // the name was set on the console; sign-in no longer overwrites it
   createdAt: Date;
 }
 

@@ -105,7 +105,7 @@ button.x:hover { color: var(--danger); }
 .ch-tile .sub { font-size: 0.82rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
 .ch-tile.attention { border-color: var(--spot); box-shadow: 0 0 0 3px var(--spot-soft); }
 .ch-tile.danger { border-color: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
-.ch-tile .spark { position: absolute; right: 1rem; top: 1rem; opacity: 0.9; }
+.ch-tile .spark { width: 100%; height: 34px; display: block; margin-top: 0.35rem; }
 .light { display: inline-block; width: 9px; height: 9px; border-radius: 999px; background: var(--faint); flex: 0 0 auto; }
 .light.green { background: var(--signal); box-shadow: 0 0 0 3px var(--signal-soft); }
 .light.yellow { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }

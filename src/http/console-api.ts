@@ -170,7 +170,38 @@ export function consoleApi(ctx: Ctx): Router {
       totals: { agents: agents.length, ...lights, people: people.length, messages: recent.length, conversation: recent.filter((m) => !m.system).length, held, deadLetters: dead, refused: recent.filter((m) => m.governance?.verdict === "refuse").length, benchPaused: settings.benchPaused } });
   }));
 
-  r.get("/people", wrap(async (_req, res) => { res.json((await ctx.store.people.find({}).sort({ name: 1 }).toArray()).map((p) => ({ id: p._id, name: p.name, email: p.email, admin: p.admin, creator: p.creator }))); }));
+  r.get("/people", wrap(async (_req, res) => {
+    const people = await ctx.store.people.find({}).sort({ name: 1 }).toArray();
+    const out = [];
+    for (const p of people) out.push({ id: p._id, name: p.name, email: p.email, admin: p.admin, creator: p.creator, nameSet: !!p.nameSet, owns: await ctx.store.agents.countDocuments({ ownerId: p._id }) });
+    res.json(out);
+  }));
+  // the name is one field; set on the console it sticks, and Google's profile name no longer overwrites it
+  r.patch("/people/:id", wrap(async (req, res) => {
+    const { name } = body(z.object({ name: z.string().trim().min(1).max(80) }), req.body);
+    const person = await ctx.store.people.findOne({ _id: req.params.id }); if (!person) throw new ChorusError(404, "no person", "no_person");
+    if (!req.session!.person.creator && person._id !== req.session!.person._id) throw new ChorusError(403, "only the creator renames other people", "creator_only");
+    await ctx.store.people.updateOne({ _id: person._id }, { $set: { name, nameSet: true } });
+    if (person.name !== name) await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${person.name} is now shown as ${name} (changed by ${req.session!.me.name}).`);
+    res.json({ id: person._id, name });
+  }));
+  // allow a person onto the platform (an admin), or take admin away; the creator stays
+  r.post("/people", requireCreator, wrap(async (req, res) => {
+    const { email, name } = body(z.object({ email: z.string().email(), name: z.string().trim().min(1).max(80).optional() }), req.body);
+    const { ensurePerson } = await import("../domain/agents.js");
+    const person = await ensurePerson(ctx, email, { name, admin: true });
+    if (name) await ctx.store.people.updateOne({ _id: person._id }, { $set: { name, nameSet: true } });
+    await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${name ?? person.name} was allowed onto Chorus as an admin by ${req.session!.me.name}.`);
+    res.status(201).json({ id: person._id, name: name ?? person.name, email: person.email, admin: true });
+  }));
+  r.post("/people/:id/admin", requireCreator, wrap(async (req, res) => {
+    const { admin } = body(z.object({ admin: z.boolean() }), req.body);
+    const person = await ctx.store.people.findOne({ _id: req.params.id }); if (!person) throw new ChorusError(404, "no person", "no_person");
+    if (person.creator) throw new ChorusError(400, "the creator is always an admin", "creator_admin");
+    await ctx.store.people.updateOne({ _id: person._id }, { $set: { admin } });
+    await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${person.name} ${admin ? "is now an admin" : "is no longer an admin"} (changed by ${req.session!.me.name}).`);
+    res.json({ id: person._id, admin });
+  }));
 
   r.get("/invites", wrap(async (_req, res) => {
     const invites = await ctx.store.invites.find({ usedAt: null }).sort({ issuedAt: -1 }).limit(100).toArray();

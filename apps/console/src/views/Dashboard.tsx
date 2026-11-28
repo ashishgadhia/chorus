@@ -56,9 +56,17 @@ export function Dashboard({ me }: { me: Me }) {
 
 function Spark({ series }: { series: Series[] }) {
   const max = Math.max(1, ...series.map((b) => b.total));
-  const w = 160, h = 28;
-  const pts = series.map((b, i) => `${(i / Math.max(1, series.length - 1)) * w},${h - (b.total / max) * (h - 2) - 1}`).join(" ");
-  return <svg className="spark" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true"><polyline points={pts} fill="none" stroke="var(--spot)" strokeWidth="1.5" strokeLinejoin="round" /></svg>;
+  const w = 240, h = 34;
+  const x = (i: number) => (i / Math.max(1, series.length - 1)) * w;
+  const y = (v: number) => h - 3 - (v / max) * (h - 8);
+  const line = series.map((b, i) => `${x(i).toFixed(1)},${y(b.total).toFixed(1)}`).join(" ");
+  const area = `M0,${h} L${line.replace(/ /g, " L")} L${w},${h} Z`;
+  return (
+    <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <path d={area} fill="var(--spot-soft)" />
+      <polyline points={line} fill="none" stroke="var(--spot)" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
 }
 
 /** Projects as a column, agents fanned to the right of each; the root on the left. Positions computed, drawn as SVG. */
