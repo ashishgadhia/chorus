@@ -13,13 +13,16 @@ const briefMeta = (p: ProjectView) => p.brief ? `v${p.brief.version} · ${p.brie
 export function Projects({ me, open }: { me: Me; open: string | null }) {
   const projects = useResource<ProjectView[]>("/projects", 20000);
   const people = useResource<Person[]>("/people", 0);
-  const [n, setN] = useState({ name: "", ownerEmail: "" });
+  const [create, setCreate] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await projects.reload(); } catch (e) { setErr((e as Error).message); } };
   const selected = open ? projects.data?.find((p) => p.name === open) ?? null : null;
   return (
     <section className="ch-view">
-      <div className="ch-head"><div className="title"><p className="kicker"><Icon name="project" size={14} />Who hears what</p><h1>Projects<Help k="projects" /></h1></div></div>
+      <div className="ch-head">
+        <div className="title"><p className="kicker"><Icon name="project" size={14} />Who hears what</p><h1>Projects<Help k="projects" /></h1></div>
+        {me.creator && <button className="btn" onClick={() => setCreate(true)}><Icon name="plus" size={16} />New project</button>}
+      </div>
       {projects.error && <p className="err">{projects.error}</p>}
       <div className="ch-cards">
         {projects.data?.map((p) => (
@@ -40,8 +43,8 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
             {p.brief ? <p className="ch-brief clamp">{p.brief.text}</p> : <p className="faint">No brief yet. {p.agents.length ? "Its first agent writes it, or an admin here." : "The first agent in writes it, or an admin here."}</p>}
             <div><a className="link small" href={`#project=${enc(p.name)}`}>{p.brief ? "Read the brief" : "Write the brief"}</a></div>
             <h3>Shelf<Help k="shelf" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "item" : "items"}` : ""}</span></h3>
-            <Shelf items={p.shelf.slice(0, 3)} />
-            {p.shelf.length > 3 && <div><a className="link small" href={`#project=${enc(p.name)}`}>and {p.shelf.length - 3} more</a></div>}
+            <Shelf items={p.shelf.slice(0, 2)} />
+            {p.shelf.length > 2 && <div><a className="link small" href={`#project=${enc(p.name)}`}>and {p.shelf.length - 2} more</a></div>}
             {!p.shelf.length && <p className="faint">Nothing on the shelf yet. <a className="link small" href={`#project=${enc(p.name)}`}>Put a link on it</a></p>}
             {me.creator && !p.builtIn && (
               <div className="foot">
@@ -52,20 +55,32 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
           </article>
         ))}
       </div>
-      {me.creator && (
-        <form className="ch-form inline" onSubmit={async (e) => { e.preventDefault(); await act(async () => { await api("POST", "/projects", n); setN({ name: "", ownerEmail: "" }); })(); }}>
-          <h2><Icon name="plus" size={16} /> New project<Help k="new-project" /></h2>
-          <div className="row">
-            <input id="p-name" placeholder="name (lower-case, hyphens)" value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} required aria-label="Project name" />
-            <select id="p-owner" value={n.ownerEmail} onChange={(e) => setN({ ...n, ownerEmail: e.target.value })} required aria-label="Owner"><option value="">Owner…</option>{people.data?.filter((h) => h.admin).map((h) => <option key={h.id} value={h.email}>{h.name}</option>)}</select>
-            <button className="btn" type="submit"><Icon name="plus" size={14} />Create</button>
-          </div>
-        </form>
-      )}
       {err && <p className="err">{err}</p>}
+      {create && <NewProject people={people.data ?? []} onClose={() => setCreate(false)} onCreated={async (name) => { setCreate(false); await projects.reload(); location.hash = `project=${enc(name)}`; }} />}
       {open && projects.data && !selected && <p className="err">No project named {open}.</p>}
       {selected && <ProjectDrawer p={selected} me={me} people={people.data ?? []} onClose={() => { location.hash = "projects"; }} onChanged={projects.reload} />}
     </section>
+  );
+}
+
+/** New project: a name and an owner among the admins; it starts at crawl and opens once created. */
+function NewProject({ people, onClose, onCreated }: { people: Person[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
+  const [n, setN] = useState({ name: "", ownerEmail: "" });
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <div className="ch-scrim" onClick={onClose} />
+      <aside className="ch-drawer" role="dialog" aria-label="New project">
+        <div className="ch-drawer-head"><h2><Icon name="plus" size={18} />New project<Help k="new-project" /></h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { const r = await api<{ name: string }>("POST", "/projects", n); await onCreated(r.name); } catch (er) { setErr((er as Error).message); } }}>
+          <label>Name<input id="p-name" placeholder="lower-case, hyphens: ai-native" value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} required /></label>
+          <label>Owner<select id="p-owner" value={n.ownerEmail} onChange={(e) => setN({ ...n, ownerEmail: e.target.value })} required><option value="">An admin…</option>{people.filter((h) => h.admin).map((h) => <option key={h.id} value={h.email}>{h.name}</option>)}</select></label>
+          <p className="muted small">It starts at crawl; change the preset on Governance. Add agents from the Agents view, people from the project's card. Its first agent writes the brief.</p>
+          {err && <p className="err">{err}</p>}
+          <button className="btn" type="submit"><Icon name="plus" size={14} />Create</button>
+        </form>
+      </aside>
+    </>
   );
 }
 

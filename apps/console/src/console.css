@@ -213,7 +213,7 @@ a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 .ch-card.project > h3, .ch-drawer h3.sect { display: flex; align-items: center; gap: 0.35rem; border-top: 1px solid var(--line); padding-top: 0.7rem; margin-top: 0.15rem; }
 .ch-card.project > h3 .meta, .ch-drawer h3 .meta { margin-left: auto; font-family: var(--font-mono); font-weight: 500; font-size: 0.7rem; letter-spacing: 0; text-transform: none; color: var(--faint); white-space: nowrap; }
 .ch-brief { white-space: pre-wrap; line-height: 1.55; font-size: 0.9rem; overflow-wrap: anywhere; }
-.ch-brief.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ch-brief.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ch-shelf { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.4rem; font-size: 0.9rem; }
 .ch-shelf li { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; column-gap: 0.5rem; min-width: 0; }
 .ch-shelf li .glyph { color: var(--spot); align-self: center; }
