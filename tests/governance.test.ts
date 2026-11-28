@@ -140,6 +140,7 @@ describe("governance on the bus", () => {
     const got = inbox.find((m: any) => m.id === id);
     expect(got).toBeTruthy();
     expect(got.recipients.find((x: any) => x.name === "Trace").status).toBe("delivered");
+    expect(got.governance.outcome).toBe("approved"); // the verdict stays "hold" as history; the outcome tells the reader it may act
     await trace.close();
     expect((await h.api(ed, "POST", `/approvals/${id}/deny`, { recipient: calId, reason: "not tonight" })).status).toBe(200);
     const cal = await h.agentClient(calTok);
