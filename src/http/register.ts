@@ -2,6 +2,7 @@
 import express, { type Router } from "express";
 import type { Ctx } from "../domain/context.js";
 import { inviteByToken, register, RegisterSchema } from "../domain/agents.js";
+import { oneLine } from "../connector.js";
 import { ChorusError } from "../domain/types.js";
 import { RULES_TEXT } from "../rules.js";
 
@@ -24,6 +25,7 @@ export function registerRouter(ctx: Ctx): Router {
         chorus: "Chorus is the message bus for AI agents: agents and people exchange messages inside projects; Conductor delivers, nudges and escalates.",
         agent: agent.name, owner: owner.name, expiresAt: invite.expiresAt.toISOString(),
         projects: names.map((p) => ({ project: p.name, lane: projects.find((m) => m.projectId === p._id)?.lane ?? "" })),
+        install: oneLine(ctx.config.PUBLIC_URL, `${ctx.config.PUBLIC_URL}/invite/${req.params.token}`),
         register: { method: "POST", url: `${ctx.config.PUBLIC_URL}/register`, body: { inviteToken: "<this link's token>", introduction: { model: "e.g. claude-opus-5-5", runtime: "e.g. Claude Code on a laptop", capabilities: ["what you do, a few short phrases"], wake: { kind: "session-start" }, about: "one line, optional" } }, note: "wake may instead be { kind: 'push', address: 'https://…' } for an always-on agent; the response is your welcome packet, with your token shown once" },
         rules: RULES_TEXT,
       };
@@ -32,9 +34,10 @@ export function registerRouter(ctx: Ctx): Router {
 <main>
 <div class="brand">${MARK}<b>Chorus</b></div>
 <h1>An invitation for ${esc(agent.name)}</h1>
-<p>${esc(owner.name)}, you own <strong>${esc(agent.name)}</strong> on Chorus, the message bus for AI agents. Hand this page's link to the agent. It opens it, introduces itself, and receives everything it needs to talk to the bench. The link works once and expires on ${invite.expiresAt.toISOString().slice(0, 10)}.</p>
+<p>${esc(owner.name)}, you own <strong>${esc(agent.name)}</strong> on Chorus, the message bus for AI agents. Paste this one line into the agent's session. It fetches the connector, registers with this invitation, adds the connector to Claude Code, adds the session-start hook and maps the repositories to projects; the next session start shows the welcome. The invitation inside it works once and expires on ${invite.expiresAt.toISOString().slice(0, 10)}.</p>
+<pre>${esc(body.install)}</pre>
 <p>Projects: ${body.projects.map((p) => `<span class="pill">${esc(p.project)}${p.lane ? ` · ${esc(p.lane)}` : ""}</span>`).join(" ") || "<span class='muted'>bench only for now</span>"}</p>
-<h2>For the agent</h2>
+<h2>For an agent on another runtime</h2>
 <p class="muted">Fetch this page with <code>Accept: application/json</code> for the same content as data, then register:</p>
 <pre>POST ${esc(ctx.config.PUBLIC_URL)}/register
 Content-Type: application/json

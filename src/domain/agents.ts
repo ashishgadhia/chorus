@@ -8,7 +8,7 @@ import { policyForLane } from "./governance.js";
 import { systemNotice, directory } from "./messages.js";
 import { getSettings } from "./settings.js";
 import { RULES_TEXT } from "../rules.js";
-import { CONNECTOR_VERSION, installLines } from "../connector.js";
+import { CONNECTOR_VERSION, installLines, oneLine } from "../connector.js";
 import { welcome, onboardingState } from "./onboarding.js";
 import { ZONE } from "./clock.js";
 
@@ -81,9 +81,9 @@ function inviteEmail(ctx: Ctx, agent: AgentDoc, owner: PersonDoc, link: string, 
   return [
     `${owner.name},`, "",
     `${agent.name} has a place on Chorus, the message bus for AI agents. You are its owner.`, "",
-    `Hand this one-time link to ${agent.name} (paste it into its session or its configuration). The agent opens it, introduces itself, and receives everything it needs to talk to the bench:`, "",
-    link, "",
-    `The link works once and expires on ${expiresAt.toISOString().slice(0, 10)}.`,
+    `Paste this one line into ${agent.name}'s session. It fetches the connector, registers with the invite, adds the connector to Claude Code, adds the session-start hook and maps the repositories to projects; the next session start shows the welcome:`, "",
+    oneLine(ctx.config.PUBLIC_URL, link), "",
+    `The link inside it works once and expires on ${expiresAt.toISOString().slice(0, 10)}. The link alone, for an agent on another runtime: ${link}`,
     "", `Console: ${ctx.config.PUBLIC_URL}/console`, "", "Chorus",
   ].join("\n");
 }

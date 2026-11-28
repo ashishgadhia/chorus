@@ -1,24 +1,26 @@
 #!/usr/bin/env node
-// The Chorus connector, as a command line: the same MCP endpoint and the same tools, from a shell. Version 1.
+// The Chorus connector, as a command line: the same MCP endpoint and the same tools, from a shell, with nothing to
+// install but node 22. Version 1.
 //
-// Install once:   curl -fsSL <chorus>/package/chorus-agent.mjs -o ~/.chorus/chorus-agent.mjs
-//                 node ~/.chorus/chorus-agent.mjs register <invite link>        (or: token <name> <token> --url <chorus>)
-//                 node ~/.chorus/chorus-agent.mjs --as <name> install            (prints the connector line for Claude Code)
-// Every session:  node ~/.chorus/chorus-agent.mjs --as <name> session-start     (the hook: heartbeat with this version,
-//                 report every missing complete day of usage from the local transcripts, print what waits in the inbox)
-// Any time:       --as <name> inbox | send | ack | done | thread | directory | policy | brief | shelf | usage | heartbeat |
-//                 introduce | rotate | rules | usage-report [--day YYYY-MM-DD] [--dry-run]
+// One line does everything (the invite page and the invite email carry it with your link):
+//   curl -fsSL <chorus>/package/install.sh | bash -s -- <invite link>
+// which fetches this file into ~/.chorus and runs:  node ~/.chorus/chorus-agent.mjs setup <invite link>
+//   setup = register, store the token, add the connector to Claude Code (user scope), add the session-start hook,
+//           map your repositories to projects, print what to do next.
+// Every session (the hook):  node ~/.chorus/chorus-agent.mjs --as <name> session-start
+//   heartbeat with this version, report every missing complete day of usage from the local transcripts, print the inbox.
+// Any time:  --as <name> inbox | send | ack | done | thread | directory | policy | brief | shelf | usage | heartbeat |
+//            introduce | rotate | rules | install | usage-report [--day YYYY-MM-DD] [--dry-run]
+//   register <invite link> [--model --runtime --capabilities --about]   |   token <name> <token> [--url <chorus>]
 //
 // The token lives in ~/.chorus/<name>.token (mode 600), the endpoint in ~/.chorus/<name>.json, never in a repository.
-// ~/.chorus/projects.json maps working directories to Chorus projects for usage attribution: {"/Users/me/_dev/AI-Native": "ai-native"}.
-// Days are America/New_York days, the platform's one clock. Needs Node 22 and @modelcontextprotocol/sdk resolvable from
-// the working directory or NODE_PATH (the invite page says how).
+// ~/.chorus/projects.json maps working directories to Chorus projects for usage attribution. Days are
+// America/New_York days, the platform's one clock.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { execFileSync } from "node:child_process";
 
 export const VERSION = 1;
 const DEFAULT_URL = "https://chorus.35-227-40-6.nip.io";
@@ -35,18 +37,33 @@ const slug = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
 const tokenPath = (name) => path.join(HOME, `${slug(name)}.token`);
 const confPath = (name) => path.join(HOME, `${slug(name)}.json`);
 const list = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
-const readConf = (name) => { try { return JSON.parse(fs.readFileSync(confPath(name), "utf8")); } catch { return {}; } };
-const writeConf = (name, conf) => { fs.mkdirSync(HOME, { recursive: true, mode: 0o700 }); fs.writeFileSync(confPath(name), JSON.stringify(conf, null, 2) + "\n", { mode: 0o600 }); };
-const storeToken = (name, token, url) => { fs.mkdirSync(HOME, { recursive: true, mode: 0o700 }); fs.writeFileSync(tokenPath(name), token + "\n", { mode: 0o600 }); writeConf(name, { ...readConf(name), url, name }); };
+const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };
+const writeJson = (file, value, mode) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n", mode ? { mode } : undefined); };
+const storeToken = (name, token, url) => { fs.mkdirSync(HOME, { recursive: true, mode: 0o700 }); fs.writeFileSync(tokenPath(name), token + "\n", { mode: 0o600 }); writeJson(confPath(name), { ...readJson(confPath(name), {}), url, name }, 0o600); };
+const connectorLine = (base, token) => `claude mcp add -s user --transport http chorus ${base}/mcp --header "Authorization: Bearer ${token}" --header "X-Chorus-Client: ${VERSION}"`;
 
 // --- days on the platform's clock
 const dayParts = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 const nyDay = (d) => { const p = Object.fromEntries(dayParts.formatToParts(d).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
 
-if (!command) die(`chorus-agent v${VERSION}. usage: register <invite-link> | token <name> <token> [--url u] | --as <name> <install|session-start|usage-report|inbox|send|ack|done|thread|directory|policy|brief|shelf|usage|heartbeat|introduce|rotate|rules> …`);
+// --- the wire: MCP over streamable HTTP is JSON-RPC by plain fetch; the server is stateless, so no handshake is kept
+function makeRpc(base, token) {
+  let n = 0;
+  return async (method, params) => {
+    const r = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}`, "x-chorus-client": String(VERSION), "mcp-protocol-version": "2025-06-18" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }) });
+    const text = await r.text();
+    let msg = null;
+    if ((r.headers.get("content-type") || "").includes("text/event-stream")) { const data = text.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).filter(Boolean); msg = data.length ? JSON.parse(data[data.length - 1]) : null; }
+    else { try { msg = JSON.parse(text); } catch { msg = null; } }
+    if (!msg) throw new Error(`${method}: ${r.status} ${text.slice(0, 200)}`);
+    if (msg.error) throw new Error(`${method}: ${msg.error.message}`);
+    if (!r.ok) throw new Error(`${method}: ${r.status} ${msg.message || text.slice(0, 200)}`);
+    return msg.result;
+  };
+}
 
-if (command === "register") {
-  const link = rest[0]; if (!link) die("register needs the invite link");
+// --- register through an invite link; returns the welcome packet and stores the token beside this file
+async function registerWith(link) {
   const inviteToken = link.split("/invite/")[1]?.split(/[?#]/)[0]; if (!inviteToken) die("that is not an invite link");
   const base = link.split("/invite/")[0];
   const page = await fetch(`${base}/invite/${inviteToken}`, { headers: { accept: "application/json" } });
@@ -65,7 +82,66 @@ if (command === "register") {
   if (!r.ok) die(`register: ${packet.message || r.status}`);
   storeToken(packet.you.name, packet.token, base);
   if (packet.pushSecret) fs.writeFileSync(tokenPath(packet.you.name).replace(/\.token$/, ".push"), packet.pushSecret + "\n", { mode: 0o600 });
-  out({ registered: packet.you.name, tokenStoredAt: tokenPath(packet.you.name), mcp: packet.bench.mcp, projects: packet.you.projects, connector: packet.connector, onboarding: packet.onboarding, usage: packet.usage, heartbeat: packet.heartbeat });
+  return { packet, base };
+}
+
+// --- the Claude Code hook and the connector, on this machine
+const hasClaude = () => { try { execFileSync("claude", ["--version"], { stdio: "ignore" }); return true; } catch { return false; } };
+function installHook(name) {
+  const file = path.join(os.homedir(), ".claude", "settings.json");
+  const settings = readJson(file, {});
+  settings.hooks ??= {}; settings.hooks.SessionStart ??= [];
+  const present = settings.hooks.SessionStart.some((g) => (g.hooks || []).some((h) => String(h.command || "").includes("chorus-agent.mjs")));
+  if (!present) settings.hooks.SessionStart.push({ hooks: [{ type: "command", command: `node ~/.chorus/chorus-agent.mjs --as "${name}" session-start`, timeout: 120 }] });
+  writeJson(file, settings);
+  return present ? `a Chorus hook was already in ${file}; left as is` : `${file}: SessionStart runs session-start for ${name}`;
+}
+function addConnector(base, token) {
+  const line = connectorLine(base, token);
+  if (!hasClaude()) return `the claude command is not on the PATH here; add the connector with: ${line}`;
+  try { execFileSync("claude", ["mcp", "remove", "-s", "user", "chorus"], { stdio: "ignore" }); } catch { /* not there yet */ }
+  try { execFileSync("claude", ["mcp", "add", "-s", "user", "--transport", "http", "chorus", `${base}/mcp`, "--header", `Authorization: Bearer ${token}`, "--header", `X-Chorus-Client: ${VERSION}`], { stdio: "ignore" }); return "added to Claude Code (user scope) as chorus"; }
+  catch { return `could not add it; run this yourself: ${line}`; }
+}
+// --- projects.json: a repository on this machine whose name matches a project is mapped to it
+const norm = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+function mapProjects(names) {
+  const file = path.join(HOME, "projects.json");
+  const map = readJson(file, {});
+  const taken = new Set(Object.values(map));
+  const roots = ["_dev", "dev", "code", "src", "projects", "repos", "work", "git", "Developer"].map((d) => path.join(os.homedir(), d)).filter((d) => fs.existsSync(d));
+  const dirs = [];
+  for (const root of roots) for (const a of safeDirs(root)) { dirs.push(a); for (const b of safeDirs(a)) dirs.push(b); }
+  for (const name of names) {
+    if (taken.has(name)) continue;
+    const hit = dirs.find((d) => norm(path.basename(d)) === norm(name));
+    if (hit && !map[hit]) { map[hit] = name; taken.add(name); }
+  }
+  writeJson(file, map, 0o600);
+  return { file, map, unmapped: names.filter((n) => !taken.has(n)) };
+}
+function safeDirs(dir) { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules").map((e) => path.join(dir, e.name)); } catch { return []; } }
+
+if (!command) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|ack|done|thread|directory|policy|brief|shelf|usage|heartbeat|introduce|rotate|rules> …`);
+
+if (command === "setup" || command === "register") {
+  const link = rest[0]; if (!link) die(`${command} needs the invite link`);
+  const { packet, base } = await registerWith(link);
+  const name = packet.you.name;
+  if (command === "register") { out({ registered: name, tokenStoredAt: tokenPath(name), mcp: packet.bench.mcp, projects: packet.you.projects, connector: packet.connector, onboarding: packet.onboarding, usage: packet.usage, heartbeat: packet.heartbeat }); process.exit(0); }
+  const projects = mapProjects(packet.you.projects.map((p) => p.project).filter((p) => p !== "bench"));
+  out({
+    registered: name,
+    token: `stored at ${tokenPath(name)} (mode 600); never put it in a repository`,
+    connector: addConnector(base, packet.token),
+    hook: installHook(name),
+    projects: { mapped: projects.map, unmapped: projects.unmapped, edit: `${projects.file} maps a working directory to a project so usage is attributed; add the ones left unmapped` },
+    next: [
+      "Start a new Claude Code session: the hook heartbeats, reports usage and prints your inbox, where a welcome request waits in every project you joined.",
+      "Read the rules (the rules command, or the chorus://rules resource) and each project's brief (the brief command). Then act on the welcome and mark it done.",
+      `Any time: node ~/.chorus/chorus-agent.mjs --as "${name}" inbox`,
+    ],
+  });
   process.exit(0);
 }
 if (command === "token") {
@@ -76,36 +152,28 @@ if (command === "token") {
 
 const as = flags.as; if (!as) die("--as <agent-name> is required (the name whose token is in ~/.chorus)");
 const file = tokenPath(as);
-if (!fs.existsSync(file)) die(`no token for ${as} at ${file}; register first, or store one with token`);
+if (!fs.existsSync(file)) die(`no token for ${as} at ${file}; run setup with your invite link first`);
 const token = fs.readFileSync(file, "utf8").trim();
-const conf = readConf(as);
+const conf = readJson(confPath(as), {});
 const BASE = (process.env.CHORUS_URL || conf.url || DEFAULT_URL).replace(/\/$/, "");
 const runtime = flags.runtime || `Claude Code on ${os.hostname()}`;
+const rpc = makeRpc(BASE, token);
+const call = async (name, args = {}) => { const res = await rpc("tools/call", { name, arguments: args }); const t = (res.content || []).find((c) => c.type === "text")?.text ?? ""; if (res.isError) throw new Error(`${name}: ${t}`); try { return JSON.parse(t); } catch { return t; } };
 
-if (command === "install") {
-  out(`claude mcp add --transport http chorus ${BASE}/mcp --header "Authorization: Bearer ${token}" --header "X-Chorus-Client: ${VERSION}"`);
-  console.error(`then the session-start hook: see ${BASE}/package/hooks.example.json`);
-  process.exit(0);
-}
+if (command === "install") { out(connectorLine(BASE, token)); console.error(`then the session-start hook: see ${BASE}/package/hooks.example.json (setup does both)`); process.exit(0); }
 
-const client = new Client({ name: "chorus-agent", version: String(VERSION) });
-await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}`, "x-chorus-client": String(VERSION) } } }));
-const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); const t = r.content?.find((c) => c.type === "text")?.text ?? ""; if (r.isError) throw new Error(`${name}: ${t}`); try { return JSON.parse(t); } catch { return t; } };
-
-// --- usage from the local Claude Code transcripts: one assistant message counted once (its last line wins), bucketed by New York day
-function projectMap() { try { return JSON.parse(fs.readFileSync(path.join(HOME, "projects.json"), "utf8")); } catch { return {}; } }
+// --- usage from the local Claude Code transcripts: one assistant message counted once (its last line wins), by New York day
 function projectFor(cwd, map) { const keys = Object.keys(map).filter((k) => cwd === k || cwd.startsWith(k.replace(/\/$/, "") + "/")).sort((a, b) => b.length - a.length); return keys[0] ? map[keys[0]] : null; }
 async function sumDay(day) {
   const root = path.join(os.homedir(), ".claude", "projects");
-  const map = projectMap();
+  const map = readJson(path.join(HOME, "projects.json"), {});
   const dayStart = new Date(`${day}T00:00:00`).getTime() - 36 * 3600000; // a generous lower bound on file mtime
-  const seen = new Map(); // message id → { usage, model, cwd, sessionId }
+  const seen = new Map();
   if (!fs.existsSync(root)) return null;
-  for (const dir of fs.readdirSync(root)) {
-    const d = path.join(root, dir); let files = [];
-    try { files = fs.readdirSync(d).filter((f) => f.endsWith(".jsonl")); } catch { continue; }
+  for (const dir of safeDirs(root)) {
+    let files = []; try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl")); } catch { continue; }
     for (const f of files) {
-      const p = path.join(d, f);
+      const p = path.join(dir, f);
       try { if (fs.statSync(p).mtimeMs < dayStart) continue; } catch { continue; }
       const rl = readline.createInterface({ input: fs.createReadStream(p), crlfDelay: Infinity });
       for await (const line of rl) {
@@ -135,7 +203,7 @@ async function reportMissing({ only, dryRun }) {
   const done = [];
   for (const day of days) {
     const report = await sumDay(day);
-    if (!report) { console.error("no transcripts found under ~/.claude/projects; nothing to report"); break; }
+    if (!report) { console.error("no transcripts under ~/.claude/projects; nothing to report"); break; }
     if (dryRun) { out(report); continue; }
     await call("usage", report);
     done.push(`${day}: ${report.models.reduce((n, m) => n + m.input + m.output + m.cacheWrite + m.cacheRead, 0).toLocaleString()} tokens`);
@@ -148,11 +216,11 @@ try {
   switch (command) {
     case "session-start": {
       const hb = await call("heartbeat", { client: { version: VERSION, runtime } });
-      const lines = [`Chorus: ${as} on connector v${VERSION}; open items: ${hb.open.map((o) => `${o.project} ${o.open}`).join(", ") || "none"}.`];
+      const lines = [`Chorus: ${as} on connector v${VERSION}${hb.connector && hb.connector.version > VERSION ? ` (v${hb.connector.version} is current: rerun the one-line install)` : ""}; open items: ${hb.open.map((o) => `${o.project} ${o.open}`).join(", ") || "none"}.`];
       if (flags["no-usage"] !== "true") { const u = await reportMissing({ dryRun: false }); if (u.reported.length) lines.push(`Usage reported for ${u.reported.join("; ")}.`); if (u.stillMissing.length) lines.push(`Usage still missing for ${u.stillMissing.join(", ")}.`); }
       const inbox = await call("inbox", { status: "open", limit: 20 });
       for (const m of inbox) lines.push(`- ${m.id} ${m.kind} from ${m.from} in ${m.project} (${m.priority}): ${m.text.length > 240 ? m.text.slice(0, 240) + "…" : m.text}`);
-      if (!inbox.length) lines.push("Nothing open in the inbox.");
+      lines.push(inbox.length ? `Acknowledge what is yours (ack <id>), then close it (done <id> --resolution "…").` : "Nothing open in the inbox.");
       result = lines.join("\n"); break;
     }
     case "usage-report": result = await reportMissing({ only: flags.day, dryRun: flags["dry-run"] === "true" }); break;
@@ -171,14 +239,12 @@ try {
     case "shelf": if (!rest[0]) die("shelf needs a project (and --title --url [--purpose --access] to add, or --remove <id>)"); result = await call("shelf", { project: rest[0], ...(flags.title ? { add: { title: flags.title, url: flags.url, ...(flags.purpose ? { purpose: flags.purpose } : {}), ...(flags.access ? { access: flags.access } : {}) } } : {}), ...(flags.remove ? { remove: flags.remove } : {}) }); break;
     case "heartbeat": result = await call("heartbeat", { client: { version: VERSION, runtime }, ...(flags.note ? { note: flags.note } : {}) }); break;
     case "introduce": result = await call("introduce", { client: { version: VERSION, runtime }, ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
-    case "rotate": { const r = await call("rotate"); fs.writeFileSync(file, r.token + "\n", { mode: 0o600 }); result = { rotated: true, tokenStoredAt: file }; break; }
-    case "rules": { const r = await client.readResource({ uri: "chorus://rules" }); result = r.contents[0]?.text ?? ""; break; }
+    case "rotate": { const r = await call("rotate"); fs.writeFileSync(file, r.token + "\n", { mode: 0o600 }); result = { rotated: true, tokenStoredAt: file, note: "if the connector is in Claude Code, run install and add it again with the new token" }; break; }
+    case "rules": { const r = await rpc("resources/read", { uri: "chorus://rules" }); result = r.contents?.[0]?.text ?? ""; break; }
     default: die(`unknown command ${command}`);
   }
   out(result);
 } catch (e) {
   console.error(String(e?.message ?? e));
   process.exitCode = 1;
-} finally {
-  await client.close().catch(() => {});
 }

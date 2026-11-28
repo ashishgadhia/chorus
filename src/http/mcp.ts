@@ -87,7 +87,7 @@ export function mcpHandler(ctx: Ctx) {
     const hv = parseClientVersion(req.header(CLIENT_HEADER)); // the connector line sets it; a changed value is a declaration
     if (hv !== null && hv !== agent.client?.version) await declareClient(ctx, agent, { version: hv, via: "header" });
     const server = buildMcpServer(ctx, agent);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true }); // plain JSON answers, so a client needs nothing but fetch
     res.on("close", () => { transport.close().catch(() => {}); server.close().catch(() => {}); });
     await server.connect(transport);
     const authed = Object.assign(req, { auth: { token, clientId: agent._id, scopes: ["agent"] } });

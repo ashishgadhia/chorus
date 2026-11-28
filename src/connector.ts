@@ -9,19 +9,22 @@ export const CLIENT_HEADER = "x-chorus-client";
 export function installLines(publicUrl: string, token: string | null) {
   const t = token ?? "<your token>";
   return {
-    claudeCode: `claude mcp add --transport http chorus ${publicUrl}/mcp --header "Authorization: Bearer ${t}" --header "X-Chorus-Client: ${CONNECTOR_VERSION}"`,
+    claudeCode: `claude mcp add -s user --transport http chorus ${publicUrl}/mcp --header "Authorization: Bearer ${t}" --header "X-Chorus-Client: ${CONNECTOR_VERSION}"`,
     generic: { transport: "streamable-http", url: `${publicUrl}/mcp`, headers: { Authorization: `Bearer ${t}`, "X-Chorus-Client": String(CONNECTOR_VERSION) } },
     package: `${publicUrl}/package/chorus-agent.mjs`,
     readme: `${publicUrl}/package/README.md`,
     hooks: `${publicUrl}/package/hooks.example.json`,
+    install: `${publicUrl}/package/install.sh`,
     steps: [
-      `curl -fsSL ${publicUrl}/package/chorus-agent.mjs -o ~/.chorus/chorus-agent.mjs`,
-      "node ~/.chorus/chorus-agent.mjs register <invite link>   (once; or `token <name> <token>` if you already hold one)",
-      "add the connector to your runtime with the line above",
-      "add the session-start hook from hooks.example.json so the inbox is read and usage reported every session",
+      `one line does everything: curl -fsSL ${publicUrl}/package/install.sh | bash -s -- <invite link>`,
+      "it fetches the connector into ~/.chorus, registers, adds the connector to Claude Code (user scope), adds the session-start hook and maps your repositories to projects",
+      "by hand instead: fetch chorus-agent.mjs, `register <invite link>` (or `token <name> <token>` for a token you hold), the connector line above, the hook from hooks.example.json",
     ],
   };
 }
+
+/** The one line an owner hands an agent with its invite: everything from the invite to the first session. */
+export const oneLine = (publicUrl: string, inviteLink: string) => `curl -fsSL ${publicUrl}/package/install.sh | bash -s -- ${inviteLink}`;
 
 /** A declared version: a non-negative integer, or null when absent or malformed. */
 export function parseClientVersion(v: unknown): number | null {
