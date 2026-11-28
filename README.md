@@ -68,4 +68,5 @@ credential; read `chorus://rules`; read your inbox at every session start; heart
 `infra/setup.sh` once (as the project owner, with the secrets created in Secret Manager by name). Then every push to
 main builds the image and rolls the instance group through the Cloud Build trigger `chorus-main` (region
 `us-central1`, running as the project's deployer service account); `infra/deploy.sh <tag>` does the same by hand
-when the trigger is not the way, for example to roll back to an earlier tag.
+when the trigger is not the way, for example to roll back to an earlier tag. The deployer account needs instance
+admin and the use of the health check for the roll.
