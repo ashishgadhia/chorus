@@ -10,8 +10,10 @@ set -euo pipefail
 
 # a secret by name through the metadata server's token (on Google Cloud); the value never touches the disk
 secret() {
-  local token; token=$(curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | jq -r .access_token)
-  curl -sf -H "Authorization: Bearer $token" "https://secretmanager.googleapis.com/v1/projects/${GCP_PROJECT:?GCP_PROJECT is required for a secret by name}/secrets/$1/versions/latest:access" | jq -r .payload.data | base64 -d
+  local token value
+  token=$(curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | jq -r .access_token) || { echo "no service account token from the metadata server; is this a Google Cloud box?" >&2; sleep 60; exit 1; }
+  value=$(curl -sf -H "Authorization: Bearer $token" "https://secretmanager.googleapis.com/v1/projects/${GCP_PROJECT:?GCP_PROJECT is required for a secret by name}/secrets/$1/versions/latest:access" | jq -r .payload.data | base64 -d) || { echo "could not read the secret $1 in ${GCP_PROJECT}: does it exist, and is the box's service account granted secretmanager.secretAccessor on it? (infra/agents-setup.sh grants it)" >&2; sleep 60; exit 1; }
+  printf '%s' "$value"
 }
 if [[ -z "${CHORUS_TOKEN:-}" && -n "${CHORUS_TOKEN_SECRET_NAME:-}" ]]; then CHORUS_TOKEN=$(secret "$CHORUS_TOKEN_SECRET_NAME"); fi
 if [[ -z "${ANTHROPIC_API_KEY:-}" && -n "${ANTHROPIC_API_KEY_SECRET_NAME:-}" ]]; then export ANTHROPIC_API_KEY; ANTHROPIC_API_KEY=$(secret "$ANTHROPIC_API_KEY_SECRET_NAME"); fi
