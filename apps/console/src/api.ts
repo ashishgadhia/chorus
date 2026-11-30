@@ -41,8 +41,10 @@ export interface MessageView {
 export interface AgentView {
   id: string; name: string; state: string; owner: { id: string; name: string; email: string } | null; introduction: { model: string; runtime: string; capabilities: string[]; wake: { kind: string; address?: string }; about?: string } | null;
   lastSeen: string | null; quiet: boolean; open: number; registeredAt: string | null; createdAt: string; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }>; invite: { expiresAt: string } | null; stateHistory: Array<{ state: string; at: string; by: string; note?: string }>;
-  client?: { version: number; runtime: string | null; via: string; seenAt: string } | null;
+  client?: { version: number; runtime: string | null; via: string; seenAt: string; host?: HostInfo | null } | null;
 }
+/** Where an agent runs, declared by its connector: a laptop names itself; a container is named by the box that started it. */
+export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string }
 export interface ProjectView { id: string; name: string; owner: { id: string; name: string; email: string } | null; builtIn: boolean; disabled: boolean; disabledAt: string | null; disabledBy: string | null; createdAt: string; open: number; held: number; messages: number; governance: { preset: string; note: string; updatedAt: string }; brief: { text: string; version: number; updatedAt: string; updatedBy: string; versionsKept: number } | null; shelf: Array<{ id: string; title: string; url: string; purpose: string; access: string; addedAt: string; addedBy: string }>; agents: Array<{ id: string; name: string; state: string; lane: string; onboarding?: "done" | "open" | null }>; people: Array<{ id: string; name: string; email: string; admin: boolean }> }
 export interface InviteView { id: string; agent: string; agentId: string; issuedAt: string; expiresAt: string; cancelledAt: string | null; status: "pending" | "expired" | "cancelled" }
 export interface Price { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number }

@@ -32,12 +32,20 @@ describe("the connector", () => {
     expect(packet.rules).toMatch(/Report your usage/);
   });
 
-  it("an agent declares its version in heartbeat, or by the header on every request; the roster shows it", async () => {
+  it("an agent declares its version and where it runs in heartbeat, or its version by the header on every request; the roster shows it", async () => {
     const c = await h.agentClient(scopeTok);
-    const hb = await h.call(c, "heartbeat", { client: { version: 1, runtime: "Claude Code on a test" } });
+    const host = { kind: "container", name: "chorus-agents", provider: "gcp", zone: "us-east1-b", box: "chorus-agents", container: "agent-scope", image: "chorus-agent:abc1234" };
+    const hb = await h.call(c, "heartbeat", { client: { version: 1, runtime: "Claude Code on a test", host } });
     expect(hb.connector).toMatchObject({ version: 1, floor: 0, yours: 1 });
     await c.close();
-    expect((await roster("Scope")).client).toMatchObject({ version: 1, runtime: "Claude Code on a test", via: "heartbeat" });
+    expect((await roster("Scope")).client).toMatchObject({ version: 1, runtime: "Claude Code on a test", via: "heartbeat", host });
+    // the stats carry it for the topology, and say where the service itself runs
+    const stats = (await h.api(creator, "GET", "/stats?hours=24")).body;
+    expect(stats.agents.find((a: any) => a.name === "Scope")).toMatchObject({ host: { kind: "container", box: "chorus-agents", zone: "us-east1-b" }, runtime: "Claude Code on a test" });
+    expect(stats.service).toMatchObject({ env: expect.any(String), host: { kind: expect.stringMatching(/^(laptop|vm)$/), name: expect.any(String) } });
+    // a later declaration without a host keeps the place
+    const again = await h.agentClient(scopeTok); await h.call(again, "heartbeat", { client: { version: 1 } }); await again.close();
+    expect((await roster("Scope")).client.host).toMatchObject({ kind: "container", container: "agent-scope" });
     const t = new Client({ name: "t", version: "0" });
     await t.connect(new StreamableHTTPClientTransport(new URL(`${h.base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}`, "x-chorus-client": "1" } } }));
     await h.call(t, "directory", {});

@@ -24,6 +24,20 @@ const MessagesQuery = z.object({
   q: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(500).default(100), before: z.coerce.number().int().optional(), system: z.enum(["include", "exclude"]).default("include"),
 });
 
+/** Where the service itself runs: the cloud box and image from the metadata server when there is one, else this machine. Read once. */
+let serviceHostCache: Promise<{ env: string; host: { kind: string; name: string; provider: string; zone?: string }; image: string | null }> | null = null;
+function serviceHost(ctx: Ctx) {
+  serviceHostCache ??= (async () => {
+    const md = async (p: string) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), 400); try { const r = await fetch(`http://metadata.google.internal/computeMetadata/v1/${p}`, { headers: { "Metadata-Flavor": "Google" }, signal: c.signal }); return r.ok ? (await r.text()).trim() : null; } catch { return null; } finally { clearTimeout(t); } };
+    const name = await md("instance/name");
+    if (!name) return { env: ctx.config.DEPLOY_ENV, host: { kind: "laptop", name: (await import("node:os")).hostname(), provider: "local" }, image: null };
+    const zone = (await md("instance/zone"))?.split("/").pop();
+    const image = await md("instance/attributes/chorus-image");
+    return { env: ctx.config.DEPLOY_ENV, host: { kind: "vm", name, provider: "gcp", ...(zone ? { zone } : {}) }, image: image ? image.split(":").pop() ?? image : null };
+  })();
+  return serviceHostCache;
+}
+
 export function consoleApi(ctx: Ctx): Router {
   const r = express.Router();
   r.use(express.json({ limit: "256kb" }));
@@ -166,7 +180,7 @@ export function consoleApi(ctx: Ctx): Router {
     const openByAgent = new Map<string, number>();
     for (const a of agents) openByAgent.set(a._id, await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { id: a._id, kind: "agent", ackedAt: null, deliveredAt: { $ne: null } } } }));
     const light = (a: typeof agents[number]) => a.state === "active" ? (a.lastSeen && now.getTime() - a.lastSeen.getTime() <= settings.heartbeatMinutes * 60000 ? "green" : "yellow") : a.state === "paused" || a.state === "revoked" ? "red" : "grey";
-    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null, client: a.client?.version ?? null,
+    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null, client: a.client?.version ?? null, host: a.client?.host ?? null, runtime: a.client?.runtime ?? a.introduction?.runtime ?? null,
       projects: memberships.filter((m) => m.memberId === a._id).map((m) => ({ id: m.projectId, name: projects.find((p) => p._id === m.projectId)?.name ?? "", lane: m.lane, onboarding: onboardingState(m) })) }));
     const projectViews = [];
     for (const p of projects) {
@@ -191,7 +205,7 @@ export function consoleApi(ctx: Ctx): Router {
     const dead = await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { escalatedAt: { $ne: null }, ackedAt: null } } });
     const lights = { green: 0, yellow: 0, red: 0, grey: 0 } as Record<string, number>;
     for (const a of agentViews) lights[a.light]++;
-    res.json({ now: now.toISOString(), hours: q.hours, bucketMs, agents: agentViews, projects: projectViews, series, busiest: [...senders.values()].sort((a, b) => b.count - a.count).slice(0, 8),
+    res.json({ now: now.toISOString(), hours: q.hours, bucketMs, service: await serviceHost(ctx), agents: agentViews, projects: projectViews, series, busiest: [...senders.values()].sort((a, b) => b.count - a.count).slice(0, 8),
       totals: { agents: agents.length, ...lights, people: people.length, messages: recent.length, conversation: recent.filter((m) => !m.system).length, held, deadLetters: dead, refused: recent.filter((m) => m.governance?.verdict === "refuse").length, benchPaused: settings.benchPaused, usage: (await usageSummary(ctx, { days: 7 })).totals, connector: { version: CONNECTOR_VERSION, floor: settings.connectorFloor } } });
   }));
 

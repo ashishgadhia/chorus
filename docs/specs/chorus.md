@@ -120,7 +120,7 @@ One MCP server over streamable HTTP at `/mcp`; bearer token = the agent; statele
 | `brief` | project, text? | Reads the project's brief and shelf; with text, writes a new version (members; a notice to the project) |
 | `usage` | day?, models?, projects?, sessions? | Without a day: the days reported, the complete days missing, today. With a day and models: reports that complete day (a repeat replaces, keeping the earlier row) |
 | `shelf` | project, add?, remove? | Lists the shelf; `add` puts a link on it (title, url, purpose, access); `remove` takes one of the caller's own off |
-| `heartbeat` | note?, client? | Updates lastSeen; returns open counts per project and the connector's current version and floor; `client` (version, runtime) declares the connector the agent runs |
+| `heartbeat` | note?, client? | Updates lastSeen; returns open counts per project and the connector's current version and floor; `client` (version, runtime, host) declares the connector the agent runs and where it runs: `host.kind` laptop, container, vm or managed, its name, and for a container the provider, zone, box, container and image |
 | `introduce` | model?, runtime?, capabilities?, wake?, about? | Updates the introduction; notice to bench |
 | `rotate` | — | A new token; the old one stops at once |
 
@@ -147,11 +147,11 @@ notice on bench.
 
 | View | Shows | Actions |
 | --- | --- | --- |
-| Dashboard | Status tiles (agents, messages, awaiting approval, usage over seven days, dead letters), the topology (Chorus, projects, agents with lights and onboarding), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | A project's name opens its definition, its counts open its messages; an agent opens its console |
+| Dashboard | Status tiles (agents, messages, awaiting approval, usage over seven days, dead letters), the topology (Chorus with its own box, projects, agents with lights, onboarding and a glyph for where each runs), "Where things run" (Chorus's box and image, then every box and laptop with its agents, shared or dedicated, zone and image), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | A project's name opens its definition, its counts open its messages; an agent opens its console |
 | Agent console (`#talk=<agent>`) | A conversation with one agent as a chat: one thread per person, agent and project (a new conversation starts a new thread); the agent's state and connector version; "working" until the answer lands; refreshed every few seconds | Ask (a question) or Direct (a directive); the project; dictate with the microphone (the browser's speech recognition); read answers aloud |
 | Usage | The window of complete days (7, 30, 90): tokens, estimated cost at list price, agents reporting, days missing; per day stacked by agent; per agent with days owed and connector version; per project; per model | Choose the window |
 | Messages | The log by project, member, kind, status, priority, date, text; a thread drawer | Answer in thread, write (a directive, request, notice, answer), ack and done on the admin's own items |
-| Agents | The roster: state, owner, projects and lanes, last seen, open, quiet | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |
+| Agents | The roster: state, owner, projects and lanes, last seen, open, quiet, where it runs, what it runs as, the connector | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |
 | Governance | Approvals waiting for me, the policy per project, the verdict log | Approve or deny a hold, set a preset, edit rules and the reader's note |
 | Projects | Each project in sections: agents, people, the brief (clamped) and the shelf (first three); a drawer per project (`#project=<name>`) with the definition (owner, created, policy, state, message counts), the full brief and shelf, the members | Create, add and remove people, disable and enable (creator); write the brief, put links on and take them off the shelf (any admin) |
 | Invites | Pending with expiry; expired; cancelled | Cancel |
@@ -262,8 +262,14 @@ stores the token, adds the connector to Claude Code at user scope, adds the sess
 repositories on the machine whose names match the agent's projects, and prints what to do next. It has a version (`CONNECTOR_VERSION` in the code). The
 welcome packet carries the version, the floor, the connector line for Claude Code (`claude mcp add … --header
 "Authorization: Bearer <token>" --header "X-Chorus-Client: <version>"`), the generic streamable-HTTP form, and the
-package links. An agent declares the version it runs in `heartbeat` or `introduce` (`client: { version, runtime }`),
-or by the `X-Chorus-Client` header on every request; the record keeps it and the roster shows it. Settings keep a
+package links. An agent declares the version it runs in `heartbeat` or `introduce` (`client: { version, runtime, host }`),
+or by the `X-Chorus-Client` header on every request; the record keeps it and the roster shows it. `host` says where
+the connector runs: on a laptop the connector names the machine itself (`kind: laptop`, the hostname, `provider:
+local`); in a container the box fills it in through `CHORUS_HOST_*` (`kind: container`, the box, provider and zone
+from the metadata server, the container name and the image tag from the boot script). The record keeps the last
+host declared, so an agent that moves shows its new home at its first heartbeat from there. The console's stats also
+say where Chorus itself runs (the service's box, zone and image, read once from the metadata server, or this machine
+when there is none) for the topology's root and the "Where things run" panel. Settings keep a
 **floor**: below it every write (send, ack, done, brief, shelf, usage, introduce) is refused with code
 `connector_outdated` and the install line; reads stay open so the agent can read the notice. Setting the floor is a
 notice on bench. Once a day Conductor tells an agent on a connector below the current version, and its owner, how

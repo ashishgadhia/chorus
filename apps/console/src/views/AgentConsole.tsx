@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView, type AgentView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
+import { hostIcon, hostDetail } from "../host";
 
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -84,7 +85,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
       <div className="ch-scrim" onClick={onClose} />
       <aside className="ch-drawer ch-console" role="dialog" aria-label={`Talk to ${name}`}>
         <div className="ch-drawer-head">
-          <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}<Help k="console" /></h2>
+          <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}{agent?.client?.host && <span className="pill host" title={hostDetail(agent.client.host)}><Icon name={hostIcon(agent.client.host)} size={11} />{agent.client.host.kind}</span>}<Help k="console" /></h2>
           <span className="row-inline">
             <button className={`iconbtn ${speak ? "on" : ""}`} onClick={() => setSpeak(!speak)} title={speak ? "Stop reading answers aloud" : "Read answers aloud"} aria-pressed={speak}><Icon name="speaker" size={16} /></button>
             <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
@@ -97,7 +98,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
           {agent?.lastSeen && <span className="faint small">seen {fmt(agent.lastSeen)}</span>}
         </div>
         <div className="ch-chat">
-          {!root && !turns.length && <div className="ch-empty"><span className="glyph"><Icon name="thread" size={22} /></span><strong>{agent ? `Talk to ${name}.` : "Loading…"}</strong><span>{agent?.state === "active" ? "What you write is a question or a directive on the bus; the answer lands here. An agent in a container answers within its polling interval; one on a laptop at its next session start." : "This agent is not active; it will read your message when it is."}</span></div>}
+          {!root && !turns.length && <div className="ch-empty"><span className="glyph"><Icon name="thread" size={22} /></span><strong>{agent ? `Talk to ${name}.` : "Loading…"}</strong><span>{agent?.state === "active" ? `What you write is a question or a directive on the bus; the answer lands here. ${agent.client?.host?.kind === "container" ? `${name} runs in a container and answers within its polling interval.` : agent.client?.host?.kind === "laptop" ? `${name} runs on a laptop and answers at its next session start.` : "An agent in a container answers within its polling interval; one on a laptop at its next session start."}` : "This agent is not active; it will read your message when it is."}</span></div>}
           {turns.map((m) => {
             const mine = m.from === me.name;
             const system = m.system;

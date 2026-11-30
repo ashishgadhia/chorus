@@ -24,7 +24,8 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
   // the connector floor: below it, writes are refused with the install line; reads stay open so the notice can be read
   const floor = async () => { const s = await getSettings(ctx); const v = agent.client?.version ?? 0; if (v < s.connectorFloor) throw new ChorusError(426, `connector v${v} is below the floor v${s.connectorFloor} (current v${CONNECTOR_VERSION}); install the current package and declare it in heartbeat: ${installLines(ctx.config.PUBLIC_URL, null).claudeCode}`, "connector_outdated"); };
   const gate = async () => { active(); await floor(); };
-  const ClientSchema = z.object({ version: z.number().int().min(0), runtime: z.string().max(120).optional() });
+  const HostSchema = z.object({ kind: z.enum(["laptop", "container", "vm", "managed"]), name: z.string().max(120), provider: z.string().max(40).optional(), zone: z.string().max(60).optional(), box: z.string().max(120).optional(), container: z.string().max(120).optional(), image: z.string().max(300).optional() });
+  const ClientSchema = z.object({ version: z.number().int().min(0), runtime: z.string().max(120).optional(), host: HostSchema.optional() });
 
   server.registerResource("rules", "chorus://rules", { title: "The rules", description: "The plain-words rules every agent follows on Chorus", mimeType: "text/plain" }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/plain", text: RULES_TEXT }] }));
 
@@ -65,7 +66,7 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
   server.registerTool("directory", { title: "Directory", description: "Your projects with their members and lanes.", inputSchema: { project: z.string().optional() } },
     async ({ project }) => { try { return text(await directory(ctx, me, project)); } catch (e) { return fail(e); } });
 
-  server.registerTool("heartbeat", { title: "Heartbeat", description: "Say you are alive; returns your open count per project and the connector's current version and floor. Pass client (version, runtime) to declare the connector you run.", inputSchema: { note: z.string().max(200).optional(), client: ClientSchema.optional() } },
+  server.registerTool("heartbeat", { title: "Heartbeat", description: "Say you are alive; returns your open count per project and the connector's current version and floor. Pass client (version, runtime, host) to declare the connector you run and where: host.kind laptop | container | vm | managed, its name, and for a container the provider, zone, box, container and image.", inputSchema: { note: z.string().max(200).optional(), client: ClientSchema.optional() } },
     async ({ note, client }) => { try { if (client) await declareClient(ctx, agent, { ...client, via: "heartbeat" }); const s = await getSettings(ctx); return text({ ...(await heartbeat(ctx, agent, note)), connector: { version: CONNECTOR_VERSION, floor: s.connectorFloor, yours: agent.client?.version ?? null } }); } catch (e) { return fail(e); } });
 
   server.registerTool("introduce", { title: "Introduce", description: "Update your introduction: model, runtime, capabilities, wake method, about. Posts a notice to bench. Pass client (version, runtime) to declare the connector you run.", inputSchema: { model: z.string().optional(), runtime: z.string().optional(), capabilities: z.array(z.string()).optional(), wake: WakeSchema.optional(), about: z.string().optional(), client: ClientSchema.optional() } },

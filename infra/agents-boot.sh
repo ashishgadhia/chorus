@@ -28,6 +28,7 @@ for name in "${NAMES[@]}"; do
     -v "/var/chorus/agents/${slug}/claude:/home/node/.claude" -v "/var/chorus/agents/${slug}/work:/home/node/work" \
     -e AGENT_NAME="$name" -e CHORUS_URL="$URL" -e GCP_PROJECT="$PROJECT" \
     -e CHORUS_TOKEN_SECRET_NAME="chorus-agent-${slug}-token" -e ANTHROPIC_API_KEY_SECRET_NAME=chorus-agents-anthropic-api-key \
+    -e CHORUS_HOST_CONTAINER="agent-${slug}" -e CHORUS_HOST_IMAGE="${IMAGE##*/}" \
     ${PROJECTS_JSON:+-e PROJECTS_JSON="$PROJECTS_JSON"} \
     "$IMAGE"
   echo "started agent-${slug}"

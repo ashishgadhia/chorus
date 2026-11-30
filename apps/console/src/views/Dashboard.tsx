@@ -1,16 +1,20 @@
 // The dashboard: what is up, what moved, what waits. Status tiles, the topology of projects and the agents under
 // them with a light per agent (green: alive, yellow: quiet, red: paused or revoked, grey: not yet registered),
-// throughput over the last hours, and the busiest senders. Every node drills into Messages.
+// throughput over the last hours, and the busiest senders. Every node drills into Messages. Each agent carries a
+// glyph for where it runs (a laptop, a container), the root carries Chorus's own box, and "Where things run" lists
+// every box and laptop with the agents on it.
 import { useEffect, useState } from "react";
-import { useResource, fmt, ago, type Me } from "../api";
-import { Icon, Avatar } from "../icons";
+import { useResource, fmt, ago, type Me, type HostInfo } from "../api";
+import { Icon, Avatar, Mark, PATHS } from "../icons";
+import { hostIcon, hostDetail, isCloud, boxOf } from "../host";
 import { Help } from "../help";
 import { fmtTokens, fmtUsd } from "./Usage";
 
-interface AgentStat { id: string; name: string; state: string; light: "green" | "yellow" | "red" | "grey"; lastSeen: string | null; owner: string; open: number; model: string | null; client: number | null; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }> }
+interface AgentStat { id: string; name: string; state: string; light: "green" | "yellow" | "red" | "grey"; lastSeen: string | null; owner: string; open: number; model: string | null; client: number | null; host: HostInfo | null; runtime: string | null; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }> }
 interface ProjectStat { id: string; name: string; builtIn: boolean; disabled: boolean; owner: string; preset: string; agents: string[]; people: string[]; counts: { messages: number; open: number; held: number; refused: number } }
 interface Series { t: string; total: number; system: number; byKind: Record<string, number>; held: number; refused: number }
-interface Stats { now: string; hours: number; bucketMs: number; agents: AgentStat[]; projects: ProjectStat[]; series: Series[]; busiest: Array<{ name: string; kind: string; count: number }>; totals: { agents: number; green: number; yellow: number; red: number; grey: number; people: number; messages: number; conversation: number; held: number; deadLetters: number; refused: number; benchPaused: boolean; usage: { tokens: number; usd: number; agents: number; missing: number; reports: number }; connector: { version: number; floor: number } } }
+interface ServiceHost { env: string; host: { kind: string; name: string; provider: string; zone?: string }; image: string | null }
+interface Stats { now: string; hours: number; bucketMs: number; service: ServiceHost; agents: AgentStat[]; projects: ProjectStat[]; series: Series[]; busiest: Array<{ name: string; kind: string; count: number }>; totals: { agents: number; green: number; yellow: number; red: number; grey: number; people: number; messages: number; conversation: number; held: number; deadLetters: number; refused: number; benchPaused: boolean; usage: { tokens: number; usd: number; agents: number; missing: number; reports: number }; connector: { version: number; floor: number } } }
 
 const KIND_COLOR: Record<string, string> = { directive: "var(--spot)", request: "var(--violet)", question: "var(--violet)", answer: "var(--signal)", notice: "var(--faint)" };
 const LIGHT_WORD: Record<string, string> = { green: "alive", yellow: "quiet", red: "stopped", grey: "not registered" };
@@ -41,6 +45,11 @@ export function Dashboard({ me }: { me: Me }) {
       <div className="ch-panel">
         <header><h2><Icon name="project" size={16} /> Topology<Help k="topology" /></h2><span className="muted small">Chorus conducts {live} {live === 1 ? "project" : "projects"}{off ? ` (${off} disabled)` : ""} with {d.totals.agents} agents and {d.totals.people} people. A project's name opens its definition, its counts open its messages; an agent opens its console, where you talk to it.</span>{off > 0 && <label className="check tools"><input type="checkbox" checked={hideDisabled} onChange={(e) => setHideDisabled(e.target.checked)} /> Hide disabled projects<Help k="hide-disabled" /></label>}</header>
         <Topology d={d} hideDisabled={hideDisabled} />
+      </div>
+
+      <div className="ch-panel">
+        <header><h2><Icon name="cloud" size={16} /> Where things run<Help k="where" /></h2><span className="muted small">Chorus's own box, then every box and laptop with the agents on it. A box with more than one agent is shared.</span></header>
+        <Where d={d} />
       </div>
 
       <div className="ch-two">
@@ -80,7 +89,10 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
   const projects = d.projects.filter((p) => !p.builtIn && !(hideDisabled && p.disabled));
   const hidden = d.projects.filter((p) => !p.builtIn && p.disabled).length;
   const agentsOf = (p: ProjectStat) => p.agents.map((id) => d.agents.find((a) => a.id === id)).filter(Boolean) as AgentStat[];
-  const rowH = 44, projGap = 18, left = 40, px = 300, ax = 620, w = 960;
+  const rowH = 44, projGap = 18, left = 40, rootW = 130, px = 300, ax = 620, agentW = 320, w = 960;
+  const svc = d.service, svcCloud = isCloud(svc.host);
+  const svcTitle = `Chorus runs on ${svc.host.kind} ${svc.host.name}${svcCloud ? ` (${svc.host.provider.toUpperCase()}${svc.host.zone ? `, ${svc.host.zone}` : ""})` : ""}${svc.image ? ` · image ${svc.image}` : ""} · ${svc.env}`;
+  const svcLine = svc.host.name.length > 14 ? `${svc.host.name.slice(0, 13)}…` : svc.host.name;
   const rows: Array<{ p: ProjectStat; y: number; agents: Array<{ a: AgentStat; y: number }> }> = [];
   let y = 30;
   for (const p of projects) {
@@ -97,10 +109,10 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
     : <div className="ch-empty"><span className="glyph"><Icon name="project" size={22} /></span><strong>No projects yet.</strong><span>Create one and add agents to see the topology.</span></div>;
   return (
     <div className="ch-topology">
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light. A project's name opens its definition, its counts open its messages, an agent opens its console.">
-        {rows.map((r) => <path key={r.p.id} className={r.p.disabled ? "off" : ""} d={`M ${left + 110} ${rootY} C ${left + 200} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light and a glyph for where it runs. A project's name opens its definition, its counts open its messages, an agent opens its console.">
+        {rows.map((r) => <path key={r.p.id} className={r.p.disabled ? "off" : ""} d={`M ${left + rootW} ${rootY} C ${left + rootW + 90} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
         {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 280} ${r.y} C ${px + 340} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
-        <g className="node root"><rect x={left} y={rootY - 22} width="110" height="44" rx="12" /><text x={left + 55} y={rootY + 5} textAnchor="middle" className="title">Chorus</text></g>
+        <g className="node root"><title>{svcTitle}</title><rect x={left} y={rootY - 22} width={rootW} height="44" rx="12" /><text x={left + 12} y={rootY - 2} className="title">Chorus</text><Glyph name={svcCloud ? "cloud" : "laptop"} x={left + 12} y={rootY + 4} size={12} /><text x={left + 28} y={rootY + 14} className="sub">{svcLine}</text></g>
         {rows.map((r) => {
           // two links on one node: the name opens the project's definition, the counts open its messages; the preset
           // (or "disabled") is a small pill on the name line, and the owner has the second line to itself
@@ -131,15 +143,54 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
         {rows.flatMap((r) => r.agents.map((e) => (
           <a key={r.p.id + e.a.id} href={`#talk=${encodeURIComponent(e.a.name)}`}><title>{`Talk to ${e.a.name}`}</title>
             <g className={`node agent ${r.p.disabled ? "off" : ""}`}>
-              <rect x={ax} y={e.y - 17} width="300" height="34" rx="10" />
+              <rect x={ax} y={e.y - 17} width={agentW} height="34" rx="10" />
               <circle cx={ax + 16} cy={e.y} r="5" className={`light ${e.a.light}`} />
               <text x={ax + 30} y={e.y + 4} className="title">{e.a.name}</text>
-              <text x={ax + 290} y={e.y + 4} textAnchor="end" className="sub">{e.a.projects.find((p) => p.id === r.p.id)?.onboarding === "open" ? "onboarding · " : ""}{e.a.projects.find((p) => p.id === r.p.id)?.lane || e.a.state}{e.a.lastSeen ? ` · ${ago(e.a.lastSeen)}` : ""}</text>
+              <text x={ax + agentW - 34} y={e.y + 4} textAnchor="end" className="sub">{e.a.projects.find((p) => p.id === r.p.id)?.onboarding === "open" ? "onboarding · " : ""}{e.a.projects.find((p) => p.id === r.p.id)?.lane || e.a.state}{e.a.lastSeen ? ` · ${ago(e.a.lastSeen)}` : ""}</text>
+              {e.a.host && <Glyph name={hostIcon(e.a.host)} x={ax + agentW - 27} y={e.y - 7} size={14} title={hostDetail(e.a.host)} />}
             </g>
           </a>
         )))}
         {rows.filter((r) => !r.agents.length).map((r) => <text key={r.p.id + "-none"} x={ax} y={r.y + 4} className="sub muted">no agents yet</text>)}
       </svg>
+    </div>
+  );
+}
+
+/** One of the console's glyphs drawn inside the topology's SVG, at a size, with its tooltip. */
+function Glyph({ name, x, y, size = 12, title }: { name: string; x: number; y: number; size?: number; title?: string }) {
+  return <g className="glyph" transform={`translate(${x} ${y}) scale(${size / 24})`}>{title && <title>{title}</title>}<path d={PATHS[name] ?? PATHS.project} fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" /></g>;
+}
+
+/** Every box and laptop with the agents on it, shared or dedicated, with the zone and the image; Chorus's own box first. */
+function Where({ d }: { d: Stats }) {
+  interface Card { key: string; cloud: boolean; name: string; sub: string; agents: Array<{ a: AgentStat; h: HostInfo }> }
+  const cards = new Map<string, Card>(); const undeclared: AgentStat[] = [];
+  for (const a of d.agents) {
+    if (a.state === "revoked" || a.state === "expired") continue;
+    const h = a.host;
+    if (!h) { if (a.state !== "invited") undeclared.push(a); continue; }
+    const cloud = isCloud(h), name = boxOf(h), key = `${h.provider ?? "local"}/${name}`;
+    const card = cards.get(key) ?? { key, cloud, name, sub: cloud ? [h.provider ? h.provider.toUpperCase() : null, h.zone].filter(Boolean).join(" · ") : h.kind === "laptop" ? "a laptop" : h.kind, agents: [] };
+    card.agents.push({ a, h }); cards.set(key, card);
+  }
+  const svc = d.service, svcCloud = isCloud(svc.host);
+  return (
+    <div className="ch-where">
+      <div className="card service">
+        <header><Mark size={20} /><strong>Chorus</strong><span className="pill">{svc.env}</span></header>
+        <ul>
+          <li><Icon name={svcCloud ? "cloud" : "laptop"} size={14} /><span title={`${svc.host.kind} ${svc.host.name}`}>{svcCloud ? `${svc.host.provider.toUpperCase()} · ${svc.host.name}${svc.host.zone ? ` · ${svc.host.zone}` : ""}` : `this machine · ${svc.host.name}`}</span></li>
+          {svc.image && <li><Icon name="box" size={14} /><span className="mono">image {svc.image}</span></li>}
+        </ul>
+      </div>
+      {[...cards.values()].sort((x, y) => Number(y.cloud) - Number(x.cloud) || x.name.localeCompare(y.name)).map((c) => (
+        <div className={`card ${c.cloud ? "cloud" : "laptop"}`} key={c.key}>
+          <header><Icon name={c.cloud ? "cloud" : "laptop"} size={16} /><strong>{c.name}</strong><span className="muted small">{c.sub}</span><span className="pill">{c.cloud ? c.agents.length > 1 ? `shared by ${c.agents.length}` : "dedicated" : `${c.agents.length} ${c.agents.length === 1 ? "agent" : "agents"}`}</span></header>
+          <ul className="ch-members">{c.agents.map(({ a, h }) => <li key={a.id}><span className={`light ${a.light}`} title={LIGHT_WORD[a.light]} /><Avatar name={a.name} kind="agent" size={20} /><a href={`#talk=${encodeURIComponent(a.name)}`} title={`Talk to ${a.name}`}>{a.name}</a><span className="muted small" title={hostDetail(h)}>{h.kind === "container" ? `${h.container ?? "container"}${h.image ? ` · ${h.image}` : ""}` : a.runtime ?? ""}</span></li>)}</ul>
+        </div>
+      ))}
+      {undeclared.length > 0 && <p className="muted small undeclared">Not declared yet: {undeclared.map((a) => a.name).join(", ")}. An agent says where it runs when it heartbeats with the connector.</p>}
     </div>
   );
 }

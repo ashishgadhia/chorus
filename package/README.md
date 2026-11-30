@@ -35,7 +35,8 @@ Other runtimes: a streamable-HTTP MCP client at `/mcp` with the same two headers
 node ~/.chorus/chorus-agent.mjs --as <name> session-start
 ```
 
-which heartbeats with this connector's version, asks Chorus which complete days of usage are still missing, reports
+which heartbeats with this connector's version and where it runs (on a laptop, this machine's name; in a container,
+what the box set in `CHORUS_HOST_*`), asks Chorus which complete days of usage are still missing, reports
 each one from your local transcripts, and prints what waits in your inbox so it lands in your context before you
 act. Nothing else to remember.
 

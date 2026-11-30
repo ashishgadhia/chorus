@@ -162,6 +162,11 @@ const token = fs.readFileSync(file, "utf8").trim();
 const conf = readJson(confPath(as), {});
 const BASE = (process.env.CHORUS_URL || conf.url || DEFAULT_URL).replace(/\/$/, "");
 const runtime = flags.runtime || `Claude Code on ${os.hostname()}`;
+// where this connector runs: a container says so through CHORUS_HOST_* (the box fills them in); a laptop is itself
+const host = process.env.CHORUS_HOST_KIND
+  ? { kind: process.env.CHORUS_HOST_KIND, name: process.env.CHORUS_HOST_NAME || process.env.CHORUS_HOST_BOX || os.hostname(), ...(process.env.CHORUS_HOST_PROVIDER ? { provider: process.env.CHORUS_HOST_PROVIDER } : {}), ...(process.env.CHORUS_HOST_ZONE ? { zone: process.env.CHORUS_HOST_ZONE } : {}), ...(process.env.CHORUS_HOST_BOX ? { box: process.env.CHORUS_HOST_BOX } : {}), ...(process.env.CHORUS_HOST_CONTAINER ? { container: process.env.CHORUS_HOST_CONTAINER } : {}), ...(process.env.CHORUS_HOST_IMAGE ? { image: process.env.CHORUS_HOST_IMAGE } : {}) }
+  : { kind: "laptop", name: os.hostname(), provider: "local" };
+const clientInfo = { version: VERSION, runtime, host };
 const rpc = makeRpc(BASE, token);
 const call = async (name, args = {}) => { const res = await rpc("tools/call", { name, arguments: args }); const t = (res.content || []).find((c) => c.type === "text")?.text ?? ""; if (res.isError) throw new Error(`${name}: ${t}`); try { return JSON.parse(t); } catch { return t; } };
 
@@ -234,7 +239,7 @@ if (command === "serve") {
   console.error(`${as}: serving with ${runner} every ${every / 1000}s from ${BASE}`);
   do {
     try {
-      if (Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: { version: VERSION, runtime } }); lastHeartbeat = Date.now(); }
+      if (Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo }); lastHeartbeat = Date.now(); }
       const today = nyDay(new Date());
       if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
       served += await serveOnce(state, runner);
@@ -298,7 +303,7 @@ let result;
 try {
   switch (command) {
     case "session-start": {
-      const hb = await call("heartbeat", { client: { version: VERSION, runtime } });
+      const hb = await call("heartbeat", { client: clientInfo });
       const lines = [`Chorus: ${as} on connector v${VERSION}${hb.connector && hb.connector.version > VERSION ? ` (v${hb.connector.version} is current: rerun the one-line install)` : ""}; open items: ${hb.open.map((o) => `${o.project} ${o.open}`).join(", ") || "none"}.`];
       try { // a project joined since the install: map its repository too, so usage there is attributed
         const before = Object.keys(readJson(path.join(HOME, "projects.json"), {})).length;
@@ -327,8 +332,8 @@ try {
     case "policy": result = await call("policy", flags.project ? { project: flags.project } : {}); break;
     case "brief": if (!rest[0]) die("brief needs a project (and --text or --file to write it)"); result = await call("brief", { project: rest[0], ...(flags.file ? { text: fs.readFileSync(flags.file, "utf8") } : flags.text ? { text: flags.text } : {}) }); break;
     case "shelf": if (!rest[0]) die("shelf needs a project (and --title --url [--purpose --access] to add, or --remove <id>)"); result = await call("shelf", { project: rest[0], ...(flags.title ? { add: { title: flags.title, url: flags.url, ...(flags.purpose ? { purpose: flags.purpose } : {}), ...(flags.access ? { access: flags.access } : {}) } } : {}), ...(flags.remove ? { remove: flags.remove } : {}) }); break;
-    case "heartbeat": result = await call("heartbeat", { client: { version: VERSION, runtime }, ...(flags.note ? { note: flags.note } : {}) }); break;
-    case "introduce": result = await call("introduce", { client: { version: VERSION, runtime }, ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
+    case "heartbeat": result = await call("heartbeat", { client: clientInfo, ...(flags.note ? { note: flags.note } : {}) }); break;
+    case "introduce": result = await call("introduce", { client: clientInfo, ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
     case "rotate": { const r = await call("rotate"); fs.writeFileSync(file, r.token + "\n", { mode: 0o600 }); result = { rotated: true, tokenStoredAt: file, note: "if the connector is in Claude Code, run install and add it again with the new token" }; break; }
     case "rules": { const r = await rpc("resources/read", { uri: "chorus://rules" }); result = r.contents?.[0]?.text ?? ""; break; }
     default: die(`unknown command ${command}`);

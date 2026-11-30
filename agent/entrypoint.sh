@@ -19,6 +19,14 @@ if [[ -z "${CHORUS_TOKEN:-}" && -n "${CHORUS_TOKEN_SECRET_NAME:-}" ]]; then CHOR
 if [[ -z "${ANTHROPIC_API_KEY:-}" && -n "${ANTHROPIC_API_KEY_SECRET_NAME:-}" ]]; then export ANTHROPIC_API_KEY; ANTHROPIC_API_KEY=$(secret "$ANTHROPIC_API_KEY_SECRET_NAME"); fi
 : "${CHORUS_TOKEN:?CHORUS_TOKEN or CHORUS_TOKEN_SECRET_NAME is required}"
 
+# where this container runs, for the roster and the topology: the box and zone from the metadata server when there is one
+if [[ -z "${CHORUS_HOST_KIND:-}" ]]; then
+  export CHORUS_HOST_KIND=container
+  box=$(curl -sf -m 2 -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/name' 2>/dev/null || true)
+  zone=$(curl -sf -m 2 -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/zone' 2>/dev/null | sed 's#.*/##' || true)
+  if [[ -n "$box" ]]; then export CHORUS_HOST_PROVIDER=gcp CHORUS_HOST_BOX="$box" CHORUS_HOST_NAME="$box"; [[ -n "$zone" ]] && export CHORUS_HOST_ZONE="$zone"; else export CHORUS_HOST_NAME="${HOSTNAME:-container}"; fi
+fi
+
 git config --global user.name "$AGENT_NAME"
 git config --global user.email "${AGENT_EMAIL:-${AGENT_NAME// /-}@agents.chorus.invalid}"
 git config --global init.defaultBranch main

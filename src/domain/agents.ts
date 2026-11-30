@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { Ctx } from "./context.js";
 import { newId, newToken, sha256, nameKey } from "./context.js";
-import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo } from "./types.js";
+import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo, type HostInfo } from "./types.js";
 import { projectByName, addMember, releaseOpenItems, projectsOf, governanceOf, laneOf } from "./projects.js";
 import { policyForLane } from "./governance.js";
 import { systemNotice, directory } from "./messages.js";
@@ -209,8 +209,8 @@ export async function rotate(ctx: Ctx, agent: AgentDoc): Promise<string> {
 }
 
 /** The connector version an agent runs, from a heartbeat, an introduce, or the header the connector line sets. */
-export async function declareClient(ctx: Ctx, agent: AgentDoc, client: { version: number; runtime?: string; via: ClientInfo["via"] }): Promise<ClientInfo> {
-  const info: ClientInfo = { version: client.version, ...(client.runtime ? { runtime: client.runtime } : agent.client?.runtime ? { runtime: agent.client.runtime } : {}), via: client.via, seenAt: ctx.now() };
+export async function declareClient(ctx: Ctx, agent: AgentDoc, client: { version: number; runtime?: string; host?: HostInfo | null; via: ClientInfo["via"] }): Promise<ClientInfo> {
+  const info: ClientInfo = { version: client.version, ...(client.runtime ? { runtime: client.runtime } : agent.client?.runtime ? { runtime: agent.client.runtime } : {}), via: client.via, seenAt: ctx.now(), host: client.host ?? agent.client?.host ?? null };
   await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { client: info } });
   agent.client = info;
   return info;
@@ -327,7 +327,7 @@ export async function rosterView(ctx: Ctx) {
     const quiet = a.state === "active" && (!a.lastSeen || ctx.now().getTime() - a.lastSeen.getTime() > settings.heartbeatMinutes * 60000);
     const pendingInvite = await ctx.store.invites.findOne({ agentId: a._id, usedAt: null, cancelledAt: null });
     out.push({ id: a._id, name: a.name, state: a.state, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, introduction: a.introduction, lastSeen: a.lastSeen?.toISOString() ?? null, quiet, open, registeredAt: a.registeredAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(),
-      client: a.client ? { version: a.client.version, runtime: a.client.runtime ?? null, via: a.client.via, seenAt: a.client.seenAt.toISOString() } : null,
+      client: a.client ? { version: a.client.version, runtime: a.client.runtime ?? null, via: a.client.via, seenAt: a.client.seenAt.toISOString(), host: a.client.host ?? null } : null,
       projects: projects.map((p) => ({ id: p._id, name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "", onboarding: onboardingState(ms.find((m) => m.projectId === p._id)) })),
       invite: pendingInvite ? { expiresAt: pendingInvite.expiresAt.toISOString() } : null, stateHistory: a.stateHistory.map((h) => ({ ...h, at: h.at.toISOString() })) });
   }
