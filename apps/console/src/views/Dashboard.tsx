@@ -87,7 +87,7 @@ function Where({ d }: { d: Stats }) {
     const h = a.host;
     if (!h) { if (a.state !== "invited") undeclared.push(a); continue; }
     const cloud = isCloud(h), name = boxOf(h), key = `${h.provider ?? "local"}/${name}`;
-    const card = cards.get(key) ?? { key, cloud, name, sub: cloud ? [h.provider ? h.provider.toUpperCase() : null, h.zone].filter(Boolean).join(" · ") : h.kind === "laptop" ? "a laptop" : h.kind, agents: [] };
+    const card = cards.get(key) ?? { key, cloud, name, sub: cloud ? [h.provider ? h.provider.toUpperCase() : null, h.zone].filter(Boolean).join(" · ") : h.kind === "laptop" ? (h.inferred ? "a laptop · inferred" : "a laptop") : h.kind, agents: [] };
     card.agents.push({ a, h }); cards.set(key, card);
   }
   const svc = d.service, svcCloud = isCloud(svc.host);

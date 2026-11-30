@@ -47,7 +47,7 @@ export interface AgentDoc {
 
 export interface ClientInfo { version: number; runtime?: string; via: "heartbeat" | "introduce" | "header"; seenAt: Date; host?: HostInfo | null }
 /** Where an agent runs, declared by its connector: a laptop or a container, on which machine or box. */
-export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string }
+export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }
 
 export interface PersonDoc {
   _id: string;                  // p_<hex>

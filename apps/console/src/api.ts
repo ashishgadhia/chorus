@@ -44,7 +44,7 @@ export interface AgentView {
   client?: { version: number; runtime: string | null; via: string; seenAt: string; host?: HostInfo | null } | null;
 }
 /** Where an agent runs, declared by its connector: a laptop names itself; a container is named by the box that started it. */
-export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string }
+export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }
 export interface ProjectView { id: string; name: string; owner: { id: string; name: string; email: string } | null; builtIn: boolean; disabled: boolean; disabledAt: string | null; disabledBy: string | null; createdAt: string; open: number; held: number; messages: number; governance: { preset: string; note: string; updatedAt: string }; brief: { text: string; version: number; updatedAt: string; updatedBy: string; versionsKept: number } | null; shelf: Array<{ id: string; title: string; url: string; purpose: string; access: string; addedAt: string; addedBy: string }>; agents: Array<{ id: string; name: string; state: string; lane: string; onboarding?: "done" | "open" | null }>; people: Array<{ id: string; name: string; email: string; admin: boolean }> }
 export interface InviteView { id: string; agent: string; agentId: string; issuedAt: string; expiresAt: string; cancelledAt: string | null; status: "pending" | "expired" | "cancelled" }
 export interface Price { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number }

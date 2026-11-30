@@ -55,7 +55,7 @@ export function Topology({ d, hideDisabled, setHideDisabled }: { d: Stats; hideD
       const h = a.host;
       if (!h) { undeclared.push(a); continue; }
       const cloud = isCloud(h), key = `box:${boxKey(h)}`;
-      const g = boxes.get(key) ?? { key, kind: cloud ? "cloud" as const : "laptop" as const, name: boxOf(h), project: null, sub: cloud ? [h.provider ? h.provider.toUpperCase() : null, h.zone].filter(Boolean).join(" · ") : "a laptop", tag: "", tagClass: cloud ? "cloud" : "laptop", agents: [], disabled: false, open: 0, defaultOpen: true };
+      const g = boxes.get(key) ?? { key, kind: cloud ? "cloud" as const : "laptop" as const, name: boxOf(h), project: null, sub: cloud ? [h.provider ? h.provider.toUpperCase() : null, h.zone].filter(Boolean).join(" · ") : (h.inferred ? "a laptop · inferred" : "a laptop"), tag: "", tagClass: cloud ? "cloud" : "laptop", agents: [], disabled: false, open: 0, defaultOpen: true };
       g.agents.push(a); g.open += a.open; boxes.set(key, g);
     }
     const out = [...boxes.values()].sort((x, y) => Number(y.kind === "cloud") - Number(x.kind === "cloud") || x.name.localeCompare(y.name));
@@ -116,7 +116,7 @@ export function Topology({ d, hideDisabled, setHideDisabled }: { d: Stats; hideD
     return parts.length ? parts.join(" · ") : "nobody in this window";
   };
   const hostLead = (hst: HostInfo) => hst.kind === "container" ? `runs in container ${hst.container ? `${hst.container} ` : ""}on ${boxOf(hst)}` : hst.kind === "laptop" ? `runs on laptop ${hst.name}` : `runs on ${hst.kind} ${hst.name}`;
-  const hostWhere = (hst: HostInfo) => isCloud(hst) ? [hst.provider ? hst.provider.toUpperCase() : null, hst.zone, hst.image ? `image ${hst.image}` : null].filter(Boolean).join(" · ") : "local machine";
+  const hostWhere = (hst: HostInfo) => isCloud(hst) ? [hst.provider ? hst.provider.toUpperCase() : null, hst.zone, hst.image ? `image ${hst.image}` : null].filter(Boolean).join(" · ") : hst.inferred ? "local machine · inferred from the connector's runtime line" : "local machine";
   const mates = (a: AgentStat) => {
     const hst = a.host; if (!hst) return "";
     const k = boxKey(hst), where = hst.kind === "laptop" ? "this laptop" : "this box";

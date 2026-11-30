@@ -4,7 +4,7 @@ import express, { type Router, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
-import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref } from "../domain/agents.js";
+import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
@@ -180,7 +180,7 @@ export function consoleApi(ctx: Ctx): Router {
     const openByAgent = new Map<string, number>();
     for (const a of agents) openByAgent.set(a._id, await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { id: a._id, kind: "agent", ackedAt: null, deliveredAt: { $ne: null } } } }));
     const light = (a: typeof agents[number]) => a.state === "active" ? (a.lastSeen && now.getTime() - a.lastSeen.getTime() <= settings.heartbeatMinutes * 60000 ? "green" : "yellow") : a.state === "paused" || a.state === "revoked" ? "red" : "grey";
-    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null, client: a.client?.version ?? null, host: a.client?.host ?? null, runtime: a.client?.runtime ?? a.introduction?.runtime ?? null,
+    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null, client: a.client?.version ?? null, host: effectiveHost(a.client), runtime: a.client?.runtime ?? a.introduction?.runtime ?? null,
       projects: memberships.filter((m) => m.memberId === a._id).map((m) => ({ id: m.projectId, name: projects.find((p) => p._id === m.projectId)?.name ?? "", lane: m.lane, onboarding: onboardingState(m) })) }));
     const projectViews = [];
     for (const p of projects) {

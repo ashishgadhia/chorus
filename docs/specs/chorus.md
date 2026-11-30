@@ -267,7 +267,10 @@ or by the `X-Chorus-Client` header on every request; the record keeps it and the
 the connector runs: on a laptop the connector names the machine itself (`kind: laptop`, the hostname, `provider:
 local`); in a container the box fills it in through `CHORUS_HOST_*` (`kind: container`, the box, provider and zone
 from the metadata server, the container name and the image tag from the boot script). The record keeps the last
-host declared, so an agent that moves shows its new home at its first heartbeat from there. The console's stats also
+host declared, so an agent that moves shows its new home at its first heartbeat from there. A connector older than
+the declaration heartbeats without a host; it can only be on a machine someone runs, so the roster and the stats
+infer a laptop named by its runtime line ("Claude Code on <machine>") and mark the host inferred until the connector
+is reinstalled. The console's stats also
 say where Chorus itself runs (the service's box, zone and image, read once from the metadata server, or this machine
 when there is none) for the topology's root and the "Where things run" panel. Settings keep a
 **floor**: below it every write (send, ack, done, brief, shelf, usage, introduce) is refused with code

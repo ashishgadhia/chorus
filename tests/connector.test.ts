@@ -50,7 +50,10 @@ describe("the connector", () => {
     await t.connect(new StreamableHTTPClientTransport(new URL(`${h.base}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}`, "x-chorus-client": "1" } } }));
     await h.call(t, "directory", {});
     await t.close();
-    expect((await roster("Trace")).client).toMatchObject({ version: 1, via: "header" });
+    expect((await roster("Trace")).client).toMatchObject({ version: 1, via: "header", host: null });
+    // an older connector heartbeats without a host: it can only be on a machine someone runs, named by its runtime line
+    const old = await h.agentClient(traceTok); await h.call(old, "heartbeat", { client: { version: 1, runtime: "Claude Code on the first laptop" } }); await old.close();
+    expect((await roster("Trace")).client).toMatchObject({ via: "heartbeat", host: { kind: "laptop", name: "the first laptop", provider: "local", inferred: true } });
   });
 
   it("below the floor, writes are refused with the install line and reads stay open; a newer declaration lifts it", async () => {
