@@ -73,8 +73,8 @@ function statusOf(m: MessageView) {
   return <span className="pill st-ack">ack</span>;
 }
 
-export function Thread({ id, me, onClose, onChanged }: { id: string; me: Me; onClose: () => void; onChanged?: () => void }) {
-  const t = useResource<MessageView[]>(`/messages/${id}/thread`, 15000);
+export function Thread({ id, me, onClose, onChanged, live }: { id: string; me: Me; onClose: () => void; onChanged?: () => void; live?: boolean }) {
+  const t = useResource<MessageView[]>(`/messages/${id}/thread`, live ? 4000 : 15000); // live: a conversation with an agent, refreshed every few seconds
   const [reply, setReply] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const root = t.data?.[0];
@@ -112,9 +112,9 @@ export function Thread({ id, me, onClose, onChanged }: { id: string; me: Me; onC
   );
 }
 
-function Composer({ me, projects, onClose, onSent }: { me: Me; projects: ProjectView[]; onClose: () => void; onSent: () => void }) {
+export function Composer({ me, projects, onClose, onSent, initial, title }: { me: Me; projects: ProjectView[]; onClose: () => void; onSent: (id: string) => void; initial?: { project?: string; to?: string; kind?: string; priority?: string }; title?: string }) {
   const usable = projects.filter((p) => !p.disabled); // a disabled project takes no new messages
-  const [m, setM] = useState({ project: usable.find((p) => !p.builtIn)?.name ?? usable[0]?.name ?? "", to: "", kind: "request", priority: "today", text: "", links: "" });
+  const [m, setM] = useState({ project: initial?.project ?? usable.find((p) => !p.builtIn)?.name ?? usable[0]?.name ?? "", to: initial?.to ?? "", kind: initial?.kind ?? "request", priority: initial?.priority ?? "today", text: "", links: "" });
   const [err, setErr] = useState<string | null>(null);
   const members = usable.find((p) => p.name === m.project);
   const names = ["Everyone", ...(members?.agents.map((a) => a.name) ?? []), ...(members?.people.filter((p) => p.name !== me.name).map((p) => p.name) ?? [])];
@@ -122,8 +122,8 @@ function Composer({ me, projects, onClose, onSent }: { me: Me; projects: Project
     <>
       <div className="ch-scrim" onClick={onClose} />
       <aside className="ch-drawer" role="dialog" aria-label="Write a message">
-        <div className="ch-drawer-head"><h2><Icon name="write" size={18} />Write<Help k="write" /></h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
-        <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { await api("POST", "/messages", { project: m.project, to: m.to.split(",").map((s) => s.trim()).filter(Boolean), kind: m.kind, priority: m.priority, text: m.text, links: m.links.split(/\s+/).filter(Boolean) }); onSent(); } catch (er) { setErr((er as Error).message); } }}>
+        <div className="ch-drawer-head"><h2><Icon name="write" size={18} />{title ?? "Write"}<Help k="write" /></h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); setErr(null); try { const sent = await api<{ id: string }>("POST", "/messages", { project: m.project, to: m.to.split(",").map((s) => s.trim()).filter(Boolean), kind: m.kind, priority: m.priority, text: m.text, links: m.links.split(/\s+/).filter(Boolean) }); onSent(sent.id); } catch (er) { setErr((er as Error).message); } }}>
           <label>Project<select id="c-project" value={m.project} onChange={(e) => setM({ ...m, project: e.target.value, to: "" })}>{usable.map((p) => <option key={p.id}>{p.name}</option>)}</select></label>
           <label>To<input id="c-to" list="c-names" placeholder="Names, comma-separated, or Everyone" value={m.to} onChange={(e) => setM({ ...m, to: e.target.value })} required /><datalist id="c-names">{names.map((n) => <option key={n} value={n} />)}</datalist></label>
           <div className="row">

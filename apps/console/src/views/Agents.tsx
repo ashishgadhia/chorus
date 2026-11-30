@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, useResource, fmt, ago, type Me, type AgentView, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
+import { Composer, Thread } from "./Messages";
 
 const STATE_ICON: Record<string, string> = { active: "pulse", invited: "invite", paused: "pause", revoked: "revoke", expired: "clock" };
 
@@ -63,6 +64,9 @@ function LinkNotice({ link, onClose }: { link: { agent: string; link: string; ex
 
 function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: AgentView; me: Me; projects: ProjectView[]; onClose: () => void; onChanged: () => Promise<void>; onLink: (l: { agent: string; link: string; expiresAt: string }) => void }) {
   const [err, setErr] = useState<string | null>(null);
+  const [talk, setTalk] = useState(false);            // a conversation with the agent: a question or directive, then its thread, live
+  const [thread, setThread] = useState<string | null>(null);
+  const talkProject = a.projects.find((p) => p.name !== "bench")?.name ?? "bench";
   const [reason, setReason] = useState("");
   const [edit, setEdit] = useState({ name: a.name, ownerEmail: a.owner?.email ?? "" });
   const [add, setAdd] = useState({ project: "", lane: "" });
@@ -72,7 +76,7 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
     <>
       <div className="ch-scrim" onClick={onClose} />
       <aside className="ch-drawer" role="dialog" aria-label={a.name}>
-        <div className="ch-drawer-head"><h2><Avatar name={a.name} kind="agent" size={30} />{a.name} <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+        <div className="ch-drawer-head"><h2><Avatar name={a.name} kind="agent" size={30} />{a.name} <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</h2><span className="row-inline">{a.state === "active" && <button className="btn" onClick={() => setTalk(true)}><Icon name="thread" size={14} />Talk<Help k="talk" /></button>}<button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></span></div>
         <dl className="ch-dl">
           <dt><Icon name="owner" size={13} />Owner</dt><dd>{a.owner && <span className="who"><Avatar name={a.owner.name} size={20} />{a.owner.name}</span>} <span className="muted">{a.owner?.email}</span></dd>
           <dt><Icon name="clock" size={13} />Created</dt><dd>{fmt(a.createdAt)}</dd>
@@ -114,6 +118,8 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
         <h3>History</h3>
         <ul className="ch-history">{a.stateHistory.map((h, i) => <li key={i}><span className={`pill state-${h.state}`}>{h.state}</span> {fmt(h.at)}{h.note ? ` · ${h.note}` : ""}</li>)}</ul>
       </aside>
+      {talk && <Composer me={me} projects={projects} initial={{ project: talkProject, to: a.name, kind: "question", priority: "now" }} title={`Talk to ${a.name}`} onClose={() => setTalk(false)} onSent={(id) => { setTalk(false); setThread(id); }} />}
+      {thread && <Thread id={thread} me={me} live onClose={() => setThread(null)} onChanged={onChanged} />}
     </>
   );
 }

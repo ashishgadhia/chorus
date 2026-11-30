@@ -1,0 +1,67 @@
+// The agent server: the connector's serve mode run as a process against the service with the stand-in runner. A
+// question from a person is acknowledged, answered in the thread and marked done; a welcome from Chorus is done
+// without an answer back; the served record keeps the thread's session; a second pass serves nothing twice.
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startHarness, type Harness, CREATOR } from "./harness.js";
+
+const run = promisify(execFile);
+let h: Harness; let creator: string; let home: string;
+const pkg = path.resolve("package/chorus-agent.mjs");
+const agent = async (...args: string[]) => {
+  try { const { stdout, stderr } = await run(process.execPath, [pkg, ...args], { env: { HOME: home, CHORUS_URL: h.base, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60000 }); return { ok: true, stdout, stderr }; }
+  catch (e: any) { return { ok: false, stdout: String(e.stdout ?? ""), stderr: String(e.stderr ?? e.message) }; }
+};
+
+beforeAll(async () => {
+  h = await startHarness();
+  creator = await h.session(CREATOR);
+  home = fs.mkdtempSync(path.join(os.tmpdir(), "chorus-serve-"));
+  await h.api(creator, "POST", "/projects", { name: "sandbox", ownerEmail: CREATOR });
+  await h.api(creator, "PUT", "/projects/sandbox/brief", { text: "Sandbox: where the canaries fly." });
+  const created = await h.api(creator, "POST", "/agents", { name: "Canary", ownerEmail: CREATOR, projects: [{ project: "sandbox", lane: "tester" }] });
+  const r = await agent("setup", created.body.invite.link);
+  if (!r.ok) throw new Error(r.stderr);
+});
+afterAll(async () => { await h.stop(); fs.rmSync(home, { recursive: true, force: true }); });
+
+describe("serve", () => {
+  it("answers a person's question in the thread, closes the welcomes, and keeps the session per thread", async () => {
+    const q = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "What is two plus two?", priority: "now" });
+    expect(q.status).toBe(201);
+    const r = await agent("--as", "Canary", "serve", "--once", "--runner", "echo", "--no-usage");
+    expect(r.ok, r.stderr).toBe(true);
+    const report = JSON.parse(r.stdout);
+    expect(report.served).toBe(3); // the question and the two welcomes (bench, sandbox)
+    const thread = (await h.api(creator, "GET", `/messages/${q.body.id}/thread`)).body as any[];
+    expect(thread).toHaveLength(2);
+    expect(thread[1]).toMatchObject({ from: "Canary", kind: "answer", re: q.body.id });
+    expect(thread[1].text).toBe("echo: What is two plus two?");
+    expect(thread[0].recipients[0]).toMatchObject({ name: "Canary", status: "done" });
+    expect(thread[0].recipients[0].resolution).toBe("echo: What is two plus two?");
+    const projects = (await h.api(creator, "GET", "/projects")).body as any[];
+    expect(projects.find((p) => p.name === "sandbox").agents[0].onboarding).toBe("done");
+    const served = JSON.parse(fs.readFileSync(path.join(home, ".chorus", "canary.served.json"), "utf8"));
+    expect(served.sessions[q.body.id]).toBe("echo-session");
+    expect(Object.keys(served.handled)).toHaveLength(3);
+    const bench = (await h.api(creator, "GET", "/messages?project=bench&limit=50")).body as any[];
+    expect(bench.some((m) => m.from === "Canary" && m.kind === "answer")).toBe(false); // nothing is sent back to Chorus itself
+  });
+
+  it("serves nothing twice, and a follow-up in the thread continues it", async () => {
+    const again = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "echo", "--no-usage")).stdout);
+    expect(again.served).toBe(0);
+    const root = (await h.api(creator, "GET", "/messages?project=sandbox&kind=question&limit=5")).body[0];
+    const follow = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "And three plus three?", re: root.id, priority: "now" });
+    const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "echo", "--no-usage")).stdout);
+    expect(r.served).toBe(1);
+    const thread = (await h.api(creator, "GET", `/messages/${root.id}/thread`)).body as any[];
+    expect(thread.map((m: any) => m.kind)).toEqual(["question", "answer", "question", "answer"]);
+    expect(thread[3].text).toBe("echo: And three plus three?");
+    expect(follow.status).toBe(201);
+  });
+});

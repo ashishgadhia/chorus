@@ -8,6 +8,15 @@ steps:
     entrypoint: bash
     args: ["infra/deploy.sh", "${SHORT_SHA}"]
     env: ["PROJECT=${PROJECT_ID}", "REGION=${_REGION}", "ZONE=${_ZONE}"]
+  # the agent image: what runs in a container per agent (Claude Code, git, the connector in serve mode)
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "agent/Dockerfile", "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/chorus/chorus-agent:${SHORT_SHA}", "-t", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/chorus/chorus-agent:latest", "."]
+  - name: gcr.io/cloud-builders/docker
+    args: ["push", "--all-tags", "${_REGION}-docker.pkg.dev/${PROJECT_ID}/chorus/chorus-agent"]
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args: ["infra/agents-deploy.sh", "${SHORT_SHA}"]
+    env: ["PROJECT=${PROJECT_ID}", "REGION=${_REGION}", "ZONE=${_ZONE}"]
 substitutions:
   _REGION: us-east1
   _ZONE: us-east1-b

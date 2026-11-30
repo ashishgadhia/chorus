@@ -11,6 +11,11 @@
 //   heartbeat with this version, report every missing complete day of usage from the local transcripts, print the inbox.
 // Any time:  --as <name> inbox | send | ack | done | thread | directory | policy | brief | shelf | usage | heartbeat |
 //            introduce | rotate | rules | install | usage-report [--day YYYY-MM-DD] [--dry-run]
+// In a container (the agent server):  --as <name> serve [--every 20] [--runner claude|echo] [--allowed Read,Grep,…]
+//   [--max-turns 25] [--permission-mode …] [--once]: heartbeat, report usage, and for every directive, request or
+//   question addressed to the agent run Claude Code headless in the project's working directory, answer in the thread,
+//   mark it done. A thread keeps one Claude Code session, so a conversation continues. Items from Chorus or Conductor
+//   are done without an answer back. The record of what was served is ~/.chorus/<name>.served.json.
 //   register <invite link> [--model --runtime --capabilities --about]   |   token <name> <token> [--url <chorus>]
 //
 // The token lives in ~/.chorus/<name>.token (mode 600), the endpoint in ~/.chorus/<name>.json, never in a repository.
@@ -20,7 +25,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 export const VERSION = 1;
 const DEFAULT_URL = "https://chorus.35-227-40-6.nip.io";
@@ -161,6 +166,84 @@ const rpc = makeRpc(BASE, token);
 const call = async (name, args = {}) => { const res = await rpc("tools/call", { name, arguments: args }); const t = (res.content || []).find((c) => c.type === "text")?.text ?? ""; if (res.isError) throw new Error(`${name}: ${t}`); try { return JSON.parse(t); } catch { return t; } };
 
 if (command === "install") { out(connectorLine(BASE, token)); console.error(`then the session-start hook: see ${BASE}/package/hooks.example.json (setup does both)`); process.exit(0); }
+
+// --- the agent server: the inbox is the queue, Claude Code headless is the worker, the thread is the reply
+const SERVED = path.join(HOME, `${slug(as)}.served.json`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function cwdFor(project) {
+  const map = readJson(path.join(HOME, "projects.json"), {});
+  const dir = Object.keys(map).find((d) => map[d] === project && fs.existsSync(d));
+  return dir || process.env.CHORUS_WORKDIR || os.homedir();
+}
+const runners = {
+  echo: async ({ prompt }) => ({ text: `echo: ${prompt.split("\n\n").slice(1).join("\n\n")}`, session: "echo-session" }),
+  claude: async ({ prompt, system, cwd, session }) => {
+    const args = ["-p", prompt, "--output-format", "json", "--max-turns", String(flags["max-turns"] || 25), "--append-system-prompt", system];
+    if (session) args.push("--resume", session);
+    if (flags.allowed) args.push("--allowedTools", ...list(flags.allowed));
+    if (flags["permission-mode"]) args.push("--permission-mode", flags["permission-mode"]);
+    if (flags.model) args.push("--model", flags.model);
+    const raw = await new Promise((resolve, reject) => {
+      const child = spawn("claude", args, { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+      let so = "", se = "";
+      child.stdout.on("data", (d) => { so += d; });
+      child.stderr.on("data", (d) => { se += d; });
+      child.on("error", reject);
+      child.on("close", (code) => (code === 0 ? resolve(so) : reject(new Error(`claude exited ${code}: ${(se || so).trim().slice(-400)}`))));
+    });
+    let j; try { j = JSON.parse(raw); } catch { return { text: raw.trim().slice(0, 19000) }; }
+    if (j.is_error) throw new Error(String(j.result || j.subtype || "claude reported an error").slice(0, 400));
+    return { text: String(j.result ?? "").trim() || "(no answer)", session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
+  },
+};
+async function serveOnce(state, runner) {
+  const inbox = await call("inbox", { status: "open", limit: 50 });
+  const items = inbox.filter((m) => ["directive", "request", "question"].includes(m.kind) && !state.handled[m.id]).sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const m of items) {
+    console.error(`[${new Date().toISOString()}] ${m.id} ${m.kind} from ${m.from} in ${m.project}`);
+    state.handled[m.id] = { startedAt: new Date().toISOString() }; writeJson(SERVED, state, 0o600);
+    await call("ack", { id: m.id }).catch(() => {});
+    const root = m.re ?? m.id;
+    let brief = ""; try { brief = (await rpc("resources/read", { uri: `chorus://projects/${m.project}/brief` })).contents?.[0]?.text ?? ""; } catch { /* no brief */ }
+    const fromSystem = m.from === "Chorus" || m.from === "Conductor";
+    const system = [
+      `You are ${as}, an agent on Chorus (the message bus for AI agents), working in the project "${m.project}". The Chorus tools are available to you as the "chorus" MCP server.`,
+      fromSystem ? `The message below is from the platform. Do what it asks with the tools, then reply with one short paragraph on what you did; it becomes the resolution.` : `Answer the message below for ${m.from}: do the work it asks for where you can, then reply with the answer itself, concrete and brief. Your reply is posted in the thread and is what ${m.from} reads.`,
+      "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
+      brief ? `The project's brief and shelf:\n\n${brief}` : "",
+    ].filter(Boolean).join("\n\n");
+    const prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}`;
+    let outp;
+    try { outp = await runners[runner]({ prompt, system, cwd: cwdFor(m.project), session: state.sessions[root] }); }
+    catch (e) { outp = { text: `I could not complete this: ${String(e?.message ?? e).slice(0, 300)}`, failed: true }; }
+    if (outp.session) { state.sessions[root] = outp.session; }
+    const text = (outp.text || "(no answer)").slice(0, 19000);
+    let answerId = null; // the answer hangs off the thread's root, so the thread stays flat
+    if (!fromSystem) { try { answerId = (await call("send", { project: m.project, to: [m.from], kind: "answer", text, re: root, priority: m.priority })).id; } catch (e) { console.error(`answer to ${m.id} failed: ${e.message}`); } }
+    if (!outp.failed) { try { await call("done", { id: m.id, resolution: text.length > 180 ? text.slice(0, 177) + "…" : text }); } catch (e) { console.error(`done ${m.id} failed: ${e.message}`); } }
+    state.handled[m.id] = { ...state.handled[m.id], doneAt: new Date().toISOString(), answer: answerId, failed: !!outp.failed, cost: outp.cost ?? null, turns: outp.turns ?? null };
+    writeJson(SERVED, state, 0o600);
+  }
+  return items.length;
+}
+if (command === "serve") {
+  const runner = flags.runner || "claude"; if (!runners[runner]) die(`no runner named ${runner}`);
+  const every = Math.max(5, Number(flags.every || 20)) * 1000, once = flags.once === "true";
+  const state = readJson(SERVED, { handled: {}, sessions: {} });
+  let lastHeartbeat = 0, usageDay = null, served = 0;
+  console.error(`${as}: serving with ${runner} every ${every / 1000}s from ${BASE}`);
+  do {
+    try {
+      if (Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: { version: VERSION, runtime } }); lastHeartbeat = Date.now(); }
+      const today = nyDay(new Date());
+      if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
+      served += await serveOnce(state, runner);
+    } catch (e) { console.error(`serve: ${String(e?.message ?? e)}`); }
+    if (!once) await sleep(every);
+  } while (!once);
+  out({ served, handled: Object.keys(state.handled).length, sessions: Object.keys(state.sessions).length });
+  process.exit(0);
+}
 
 // --- usage from the local Claude Code transcripts: one assistant message counted once (its last line wins), by New York day
 function projectFor(cwd, map) { const keys = Object.keys(map).filter((k) => cwd === k || cwd.startsWith(k.replace(/\/$/, "") + "/")).sort((a, b) => b.length - a.length); return keys[0] ? map[keys[0]] : null; }

@@ -307,7 +307,7 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-card.off { border-style: dashed; }
 .ch-card.off > header h2, .ch-card.off .stat, .ch-card.off .ch-members { opacity: 0.6; }
 .ch-panel > header .tools { margin-left: auto; }
-.ch-tabs-row { display: flex; align-items: center; gap: 0.5rem; }
+.ch-tabs-row, .row-inline { display: flex; align-items: center; gap: 0.5rem; }
 .ch-topology path.off { stroke-dasharray: 4 4; }
 .ch-topology .node.off rect { fill: transparent; stroke-dasharray: 4 4; }
 .ch-topology .node.off .title, .ch-topology .node.off .sub { fill: var(--muted); }
