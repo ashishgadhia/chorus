@@ -189,7 +189,18 @@ export function consoleApi(ctx: Ctx): Router {
         agents: ms.filter((m) => m.memberKind === "agent").map((m) => m.memberId), people: ms.filter((m) => m.memberKind === "person").map((m) => pname(m.memberId)),
         counts: { messages: await ctx.store.messages.countDocuments({ projectId: p._id, createdAt: { $gte: since } }), open: await ctx.store.messages.countDocuments({ projectId: p._id, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { ackedAt: null, deliveredAt: { $ne: null } } } }), held: await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { held: true } } }), refused: await ctx.store.messages.countDocuments({ projectId: p._id, "governance.verdict": "refuse", createdAt: { $gte: since } }) } });
     }
-    const recent = await ctx.store.messages.find({ createdAt: { $gte: since } }).project<{ createdAt: Date; kind: string; system: boolean; governance: { verdict: string } | null; from: { name: string; kind: string } }>({ createdAt: 1, kind: 1, system: 1, "governance.verdict": 1, from: 1 }).toArray();
+    const recent = await ctx.store.messages.find({ createdAt: { $gte: since } }).project<{ createdAt: Date; kind: string; system: boolean; governance: { verdict: string } | null; from: { name: string; kind: string }; projectId: string; recipients: Array<{ name: string; kind: string }> }>({ createdAt: 1, kind: 1, system: 1, "governance.verdict": 1, from: 1, projectId: 1, "recipients.name": 1, "recipients.kind": 1 }).toArray();
+    // who talked to whom: one flow per project, sender and recipient, counted by kind; Chorus, Conductor and refused messages aside
+    const flows = new Map<string, { project: string; from: string; fromKind: string; to: string; toKind: string; count: number; byKind: Record<string, number> }>();
+    for (const m of recent) {
+      if (m.system || m.governance?.verdict === "refuse") continue;
+      const project = projects.find((p) => p._id === m.projectId)?.name ?? m.projectId;
+      for (const rcpt of m.recipients ?? []) {
+        const k = `${project}|${m.from.kind}:${m.from.name}|${rcpt.kind}:${rcpt.name}`;
+        const f = flows.get(k) ?? { project, from: m.from.name, fromKind: m.from.kind, to: rcpt.name, toKind: rcpt.kind, count: 0, byKind: {} };
+        f.count++; f.byKind[m.kind] = (f.byKind[m.kind] ?? 0) + 1; flows.set(k, f);
+      }
+    }
     const bucketMs = q.hours <= 48 ? 3600000 : 86400000;
     const start = Math.floor(since.getTime() / bucketMs) * bucketMs;
     const buckets = Math.ceil((now.getTime() - start) / bucketMs);
@@ -205,7 +216,7 @@ export function consoleApi(ctx: Ctx): Router {
     const dead = await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { escalatedAt: { $ne: null }, ackedAt: null } } });
     const lights = { green: 0, yellow: 0, red: 0, grey: 0 } as Record<string, number>;
     for (const a of agentViews) lights[a.light]++;
-    res.json({ now: now.toISOString(), hours: q.hours, bucketMs, service: await serviceHost(ctx), agents: agentViews, projects: projectViews, series, busiest: [...senders.values()].sort((a, b) => b.count - a.count).slice(0, 8),
+    res.json({ now: now.toISOString(), hours: q.hours, bucketMs, service: await serviceHost(ctx), agents: agentViews, projects: projectViews, series, flows: [...flows.values()], busiest: [...senders.values()].sort((a, b) => b.count - a.count).slice(0, 8),
       totals: { agents: agents.length, ...lights, people: people.length, messages: recent.length, conversation: recent.filter((m) => !m.system).length, held, deadLetters: dead, refused: recent.filter((m) => m.governance?.verdict === "refuse").length, benchPaused: settings.benchPaused, usage: (await usageSummary(ctx, { days: 7 })).totals, connector: { version: CONNECTOR_VERSION, floor: settings.connectorFloor } } });
   }));
 

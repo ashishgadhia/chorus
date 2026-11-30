@@ -370,3 +370,36 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-table td.runs { min-width: 11rem; }
 .host svg { color: var(--muted); flex: 0 0 auto; }
 .pill.host svg { color: inherit; }
+
+/* the topology's controls, expanders, cards and flows */
+.ch-topology-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; }
+.ch-topology-bar .ch-tabs button { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+.ch-topology-bar .find { flex: 1 1 12rem; min-width: 10rem; max-width: 20rem; font: inherit; font-size: 0.85rem; padding: 0.35rem 0.7rem; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+.ch-topology-bar .find:focus { outline: none; border-color: var(--spot); box-shadow: 0 0 0 3px var(--spot-soft); }
+.ch-topology-bar .zoom { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto; }
+.ch-topology-bar .zoom .iconbtn { width: 28px; height: 28px; }
+.ch-topology-bar button.link:disabled { opacity: 0.5; cursor: default; }
+.ch-topology svg.panning { cursor: grabbing; }
+.ch-topology svg { touch-action: none; }
+.ch-topology .expander { cursor: pointer; }
+.ch-topology .expander circle { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1; }
+.ch-topology .expander path { fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+.ch-topology .expander:hover circle, .ch-topology .expander:focus-visible circle { stroke: var(--spot); }
+.ch-topology .expander:hover path, .ch-topology .expander:focus-visible path { stroke: var(--spot); }
+.ch-topology .expander:focus-visible { outline: none; }
+.ch-topology .tag.cloud rect { fill: var(--violet-soft); stroke: none; } .ch-topology .tag.cloud text { fill: var(--violet); }
+.ch-topology .tag.laptop rect { fill: var(--raised); } .ch-topology .tag.laptop text { fill: var(--muted); }
+.ch-topology .node.agent.open > rect { stroke: var(--spot); }
+.ch-topology .card rect { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
+.ch-topology .card text { fill: var(--muted); font-size: 11px; }
+.ch-topology .card text.lead { fill: var(--fg); font-size: 12px; }
+.ch-topology .flow path { fill: none; stroke: var(--spot); opacity: 0.8; }
+.ch-topology .flow rect { fill: var(--spot-soft); stroke: var(--spot); stroke-width: 1; }
+.ch-topology .flow text { fill: var(--spot); font-family: var(--font-mono); font-size: 10px; font-weight: 600; }
+.ch-topology .node.more { cursor: pointer; }
+.ch-topology .node.more rect { fill: transparent; stroke: var(--line-strong); stroke-dasharray: 4 3; }
+.ch-topology .node.more:hover rect, .ch-topology .node.more:focus-visible rect { stroke: var(--spot); }
+.ch-topology .node.more:focus-visible { outline: none; }
+.ch-topology .node.more .title { fill: var(--muted); }
+.ch-topology .side.cloud .count { fill: var(--violet); }
+.ch-topology .side.off .count { fill: var(--muted); }

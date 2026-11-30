@@ -36,6 +36,10 @@ describe("stats", () => {
     expect(s.body.series.reduce((n: number, b: any) => n + b.byKind.request, 0)).toBe(7); // three requests and the four welcomes
     expect(s.body.busiest[0]).toMatchObject({ name: "Scope", kind: "agent", count: 4 });
     expect(s.body.totals).toMatchObject({ agents: 3, green: 2, grey: 1, held: 0, deadLetters: 0 });
+    // flows: who talked to whom in the window, by project and kind; Chorus and Conductor (the welcomes) aside
+    const flow = s.body.flows.find((f: any) => f.project === "mobilityos" && f.from === "Scope" && f.to === "Trace");
+    expect(flow).toMatchObject({ fromKind: "agent", toKind: "agent", count: 4, byKind: { request: 3, notice: 1 } });
+    expect(s.body.flows.some((f: any) => f.from === "Chorus" || f.from === "Conductor")).toBe(false);
   });
   it("a quiet agent goes yellow, a paused one red; a longer window buckets by day", async () => {
     clock = new Date(clock.getTime() + 2 * 86400000);

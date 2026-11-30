@@ -90,13 +90,37 @@ for (const theme of ["dark", "light"]) {
 await page.evaluateOnNewDocument(() => { try { localStorage.setItem("chorus-theme", "dark"); } catch {} });
 // the topology with disabled projects shown, and a help popover pinned open
 await page.goto(`${BASE}/console#dashboard`, { waitUntil: "networkidle0" }); await settle();
-await page.evaluate(() => { const box = document.querySelector(".ch-panel header .tools input"); if (box && box.checked) box.click(); }); await settle(400);
+await page.evaluate(() => { const box = document.querySelector("#topology-hide-disabled"); if (box && box.checked) box.click(); }); await settle(400);
 console.log("topology nodes shown with disabled:", await page.evaluate(() => document.querySelectorAll(".ch-topology .node.project").length), "off:", await page.evaluate(() => document.querySelectorAll(".ch-topology .node.project.off").length));
 await page.screenshot({ path: `${OUT}/console-dashboard-all.png`, fullPage: true });
-await page.evaluate(() => { const box = document.querySelector(".ch-panel header .tools input"); if (box && !box.checked) box.click(); }); await settle(300);
+await page.evaluate(() => { const box = document.querySelector("#topology-hide-disabled"); if (box && !box.checked) box.click(); }); await settle(300);
 await page.click(".ch-panel header .ch-help"); await settle(400);
 console.log("help popover:", await page.evaluate(() => document.querySelector(".ch-help-pop strong")?.textContent), "|", await page.evaluate(() => document.querySelectorAll(".ch-help").length), "help marks on the dashboard");
 await page.screenshot({ path: `${OUT}/console-help.png` });
+// the topology: collapsed by default; expand ai-native, then Trace (its card and its flow lines); by box; every flow; find; zoom
+await page.goto(`${BASE}/console#dashboard`, { waitUntil: "networkidle0" }); await settle();
+const topo = async () => ({ groups: await page.evaluate(() => document.querySelectorAll(".ch-topology .node.group").length), agents: await page.evaluate(() => document.querySelectorAll(".ch-topology .node.agent").length), cards: await page.evaluate(() => document.querySelectorAll(".ch-topology .card").length), flows: await page.evaluate(() => document.querySelectorAll(".ch-topology .flow").length) });
+const panelShot = async (name) => { const el = await page.$(".ch-topology-panel"); await el.screenshot({ path: `${OUT}/${name}.png` }); };
+console.log("topology collapsed:", JSON.stringify(await topo()));
+await page.click('[data-expand="project:ai-native"]'); await settle(300);
+await page.click('[data-expand="agent:project:ai-native:Trace"]'); await settle(300);
+console.log("topology expanded (ai-native, Trace's card):", JSON.stringify(await topo()), "| card:", JSON.stringify(await page.evaluate(() => [...document.querySelectorAll(".ch-topology .card text")].map((t) => t.textContent))));
+await panelShot("console-topology-expanded");
+await page.click('[data-mode="box"]'); await settle(300);
+console.log("topology by box:", JSON.stringify(await topo()), "| groups:", JSON.stringify(await page.evaluate(() => [...document.querySelectorAll(".ch-topology .node.group .title")].map((t) => t.textContent))));
+await panelShot("console-topology-by-box");
+await page.click("#topology-flows"); await settle(300);
+console.log("topology flows shown:", JSON.stringify(await topo()), "| lines:", JSON.stringify(await page.evaluate(() => [...document.querySelectorAll(".ch-topology .flow title")].map((t) => t.textContent))));
+await panelShot("console-topology-flows");
+await page.click("#topology-flows"); await page.click('[data-mode="project"]'); await settle(200);
+await page.type("#topology-find", "trace"); await settle(300);
+console.log("topology find 'trace':", JSON.stringify(await topo()));
+await panelShot("console-topology-find");
+await page.click("#topology-find", { clickCount: 3 }); await page.keyboard.press("Backspace"); await settle(200);
+await page.click('[data-zoom="in"]'); await page.click('[data-zoom="in"]'); await settle(300);
+console.log("topology zoomed viewBox:", await page.evaluate(() => document.querySelector(".ch-topology svg")?.getAttribute("viewBox")));
+await panelShot("console-topology-zoom");
+await page.click('[data-zoom="reset"]'); await settle(200);
 // a project's definition: the drawer the topology's name link lands on
 await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
 console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-drawer .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-drawer .ch-shelf li").length));

@@ -15,6 +15,7 @@ export const PATHS: Record<string, string> = {
   revoke: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M5.6 5.6l12.8 12.8",
   key: "M15 3a6 6 0 1 1-4.3 10.2L5 19v-3h3v-2h2l1.2-1.2A6 6 0 0 1 15 3z M15 8h.01",
   plus: "M12 5v14 M5 12h14",
+  minus: "M5 12h14",
   check: "M5 12l5 5L20 7",
   clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 7v5l3 2",
   pulse: "M3 12h4l2-6 4 12 2-6h6",
