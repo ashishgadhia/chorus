@@ -147,7 +147,8 @@ notice on bench.
 
 | View | Shows | Actions |
 | --- | --- | --- |
-| Dashboard | Status tiles (agents, messages, awaiting approval, usage over seven days, dead letters), the topology (Chorus, projects, agents with lights and onboarding), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | A project's name opens its definition, its counts open its messages; an agent opens its messages |
+| Dashboard | Status tiles (agents, messages, awaiting approval, usage over seven days, dead letters), the topology (Chorus, projects, agents with lights and onboarding), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | A project's name opens its definition, its counts open its messages; an agent opens its console |
+| Agent console (`#talk=<agent>`) | A conversation with one agent as a chat: one thread per person, agent and project (a new conversation starts a new thread); the agent's state and connector version; "working" until the answer lands; refreshed every few seconds | Ask (a question) or Direct (a directive); the project; dictate with the microphone (the browser's speech recognition); read answers aloud |
 | Usage | The window of complete days (7, 30, 90): tokens, estimated cost at list price, agents reporting, days missing; per day stacked by agent; per agent with days owed and connector version; per project; per model | Choose the window |
 | Messages | The log by project, member, kind, status, priority, date, text; a thread drawer | Answer in thread, write (a directive, request, notice, answer), ack and done on the admin's own items |
 | Agents | The roster: state, owner, projects and lanes, last seen, open, quiet | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |

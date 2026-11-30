@@ -100,6 +100,20 @@ await page.screenshot({ path: `${OUT}/console-help.png` });
 await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
 console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-drawer .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-drawer .ch-shelf li").length));
 await page.screenshot({ path: `${OUT}/console-project-drawer.png` });
+// the agent console: the creator asks Trace, Trace answers over MCP, the chat shows both
+if (traceTok) {
+  const asked = await api("POST", "/messages", { project: "ai-native", to: ["Trace"], kind: "question", text: "Trace, what is the state of the RC gate, and what do you need from me?", priority: "now" });
+  const { Client: C2 } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport: T2 } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const tc = new C2({ name: "walk-trace-2", version: "0" });
+  await tc.connect(new T2(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
+  await tc.callTool({ name: "send", arguments: { project: "ai-native", to: [me], kind: "answer", text: "The gate is green on dev as of this morning: 212 tests, the labels gate included. I need the word on cutting RC-22, and whether the demo tenant should be refreshed first.\n\n```\nnpm test → 212 passed\n```", re: asked.body.id } });
+  await tc.callTool({ name: "done", arguments: { id: asked.body.id, resolution: "answered: gate green, waiting on the RC-22 word" } });
+  await tc.close();
+  await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
+  console.log("console turns:", await page.evaluate(() => document.querySelectorAll(".ch-chat .turn").length), "| mic:", await page.evaluate(() => !!document.querySelector(".ch-console-input .iconbtn")));
+  await page.screenshot({ path: `${OUT}/console-talk.png` });
+}
 await page.goto(`${BASE}/console#projects`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-head .btn")].find((b) => b.textContent.includes("New project"))?.click(); }); await settle(400);
 console.log("new project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()));

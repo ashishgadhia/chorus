@@ -13,22 +13,24 @@ import { SettingsView } from "./views/Settings";
 import { Governance } from "./views/Governance";
 import { Dashboard } from "./views/Dashboard";
 import { Usage } from "./views/Usage";
+import { AgentConsole } from "./views/AgentConsole";
 
 const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["usage", "Usage", "usage"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
 type View = (typeof VIEWS)[number][0];
 
 type Filter = { project?: string; member?: string };
-function parseHash(): { view: View; thread: string | null; project: string | null; filter: Filter; key: string } {
+function parseHash(): { view: View; thread: string | null; project: string | null; talk: string | null; filter: Filter; key: string } {
   const h = location.hash.replace(/^#/, "");
-  if (h.startsWith("m=")) return { view: "messages", thread: h.slice(2), project: null, filter: {}, key: h };
-  if (h.startsWith("project=")) return { view: "projects", thread: null, project: decodeURIComponent(h.slice(8)), filter: {}, key: h };
+  if (h.startsWith("m=")) return { view: "messages", thread: h.slice(2), project: null, talk: null, filter: {}, key: h };
+  if (h.startsWith("project=")) return { view: "projects", thread: null, project: decodeURIComponent(h.slice(8)), talk: null, filter: {}, key: h };
+  if (h.startsWith("talk=")) return { view: "dashboard", thread: null, project: null, talk: decodeURIComponent(h.slice(5)), filter: {}, key: "dashboard" }; // the agent console over the dashboard
   if (h.startsWith("messages=")) { // a drill-down from the dashboard: messages=project:name or messages=member:name
     const filter: Filter = {};
     for (const part of h.slice(9).split(",")) { const [k, v] = part.split(":"); if ((k === "project" || k === "member") && v) filter[k] = decodeURIComponent(v); }
-    return { view: "messages", thread: null, project: null, filter, key: h };
+    return { view: "messages", thread: null, project: null, talk: null, filter, key: h };
   }
   const v = VIEWS.find(([k]) => k === h)?.[0] ?? "dashboard";
-  return { view: v, thread: null, project: null, filter: {}, key: h };
+  return { view: v, thread: null, project: null, talk: null, filter: {}, key: h };
 }
 
 function useTheme() {
@@ -76,6 +78,7 @@ export function App() {
         {route.view === "invites" && <Invites me={me.data} />}
         {route.view === "dead-letters" && <DeadLetters me={me.data} />}
         {route.view === "settings" && <SettingsView me={me.data} />}
+        {route.talk && <AgentConsole key={route.talk} name={route.talk} me={me.data} onClose={() => { location.hash = "dashboard"; }} />}
       </main>
       <footer className="ch-foot">Chorus · the message bus for AI agents · Conductor keeps time</footer>
     </div>

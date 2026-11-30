@@ -1,0 +1,135 @@
+// The agent console: a conversation with one agent, as a chat. Every turn is a question or a directive from the
+// person and an answer from the agent on the bus, in one thread per person, agent and project, so the record is
+// whole and the console is only the natural way to read and write it. Voice in (the browser's speech recognition
+// dictates into the input) and voice out (answers read aloud, when switched on). Opened from the dashboard, the
+// roster, or #talk=<agent>.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, useResource, fmt, type Me, type MessageView, type AgentView } from "../api";
+import { Icon, Avatar } from "../icons";
+import { Help } from "../help";
+
+type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
+const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+const makeRecognition = (): Recognition | null => { const C = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition; return C ? new C() : null; };
+const LIGHT_WORD: Record<string, string> = { active: "alive", paused: "paused", revoked: "revoked", invited: "not registered", expired: "expired" };
+
+export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onClose: () => void }) {
+  const roster = useResource<AgentView[]>("/agents", 30000);
+  const agent = roster.data?.find((a) => a.name === name) ?? null;
+  const projects = useMemo(() => agent ? [...agent.projects.filter((p) => p.name !== "bench"), ...agent.projects.filter((p) => p.name === "bench")] : [], [agent]);
+  const [project, setProject] = useState<string>("");
+  useEffect(() => { if (!project && projects.length) setProject(projects[0]!.name); }, [projects, project]);
+  const [kind, setKind] = useState<"question" | "directive">("question");
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [root, setRoot] = useState<string | null>(null);
+  const [fresh, setFresh] = useState(false); // "New conversation": the next send starts a new thread
+  const [speak, setSpeak] = useState<boolean>(() => { try { return localStorage.getItem("chorus-speak") === "1"; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem("chorus-speak", speak ? "1" : "0"); } catch { /* fine */ } }, [speak]);
+
+  // the latest thread the person started with this agent in this project
+  const recent = useResource<MessageView[]>(agent && project ? `/messages?project=${encodeURIComponent(project)}&member=${encodeURIComponent(name)}&limit=100` : null, 0);
+  useEffect(() => {
+    if (fresh || root || !recent.data) return;
+    const mine = recent.data.filter((m) => !m.re && m.from === me.name && m.to.includes(name) && (m.kind === "question" || m.kind === "directive"));
+    if (mine.length) setRoot(mine[0]!.id);
+  }, [recent.data, root, fresh, me.name, name]);
+  const thread = useResource<MessageView[]>(root ? `/messages/${root}/thread` : null, 3000);
+  const turns = thread.data ?? [];
+  const waiting = turns.length > 0 && turns[turns.length - 1]!.from === me.name && !["answer"].includes(turns[turns.length - 1]!.kind);
+
+  // scroll to the newest turn
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [turns.length, waiting]);
+
+  // read the newest answer aloud when switched on
+  const spoken = useRef<string | null>(null);
+  useEffect(() => {
+    const last = [...turns].reverse().find((m) => m.kind === "answer" && m.from === name);
+    if (!speak || !last || spoken.current === last.id || !("speechSynthesis" in window)) return;
+    spoken.current = last.id;
+    const u = new SpeechSynthesisUtterance(last.text.slice(0, 1200));
+    window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+  }, [turns, speak, name]);
+
+  // voice in
+  const [listening, setListening] = useState(false);
+  const rec = useRef<Recognition | null>(null);
+  const toggleMic = () => {
+    if (listening) { rec.current?.stop(); setListening(false); return; }
+    const r = makeRecognition(); if (!r) return;
+    r.lang = "en-US"; r.continuous = true; r.interimResults = true;
+    let finalText = text;
+    r.onresult = (e: any) => { let interim = ""; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) finalText = `${finalText}${finalText && !finalText.endsWith(" ") ? " " : ""}${t.trim()}`; else interim += t; } setText(interim ? `${finalText}${finalText ? " " : ""}${interim}` : finalText); };
+    r.onend = () => setListening(false);
+    r.onerror = () => setListening(false);
+    rec.current = r; r.start(); setListening(true);
+  };
+  useEffect(() => () => { rec.current?.abort(); if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }, []);
+
+  const send = async () => {
+    const t = text.trim(); if (!t || !project || sending) return;
+    setSending(true); setErr(null);
+    try {
+      const m = await api<{ id: string }>("POST", "/messages", { project, to: [name], kind, text: t, priority: "now", ...(root && !fresh ? { re: root } : {}) });
+      if (!root || fresh) { setRoot(m.id); setFresh(false); }
+      setText("");
+      await thread.reload();
+    } catch (e) { setErr((e as Error).message); } finally { setSending(false); }
+  };
+
+  return (
+    <>
+      <div className="ch-scrim" onClick={onClose} />
+      <aside className="ch-drawer ch-console" role="dialog" aria-label={`Talk to ${name}`}>
+        <div className="ch-drawer-head">
+          <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}<Help k="console" /></h2>
+          <span className="row-inline">
+            <button className={`iconbtn ${speak ? "on" : ""}`} onClick={() => setSpeak(!speak)} title={speak ? "Stop reading answers aloud" : "Read answers aloud"} aria-pressed={speak}><Icon name="speaker" size={16} /></button>
+            <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
+          </span>
+        </div>
+        <div className="ch-console-bar">
+          <label className="small muted">in<select value={project} onChange={(e) => { setProject(e.target.value); setRoot(null); setFresh(false); }} aria-label="Project">{projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
+          <div className="ch-tabs" role="tablist"><button role="tab" aria-selected={kind === "question"} className={kind === "question" ? "on" : ""} onClick={() => setKind("question")}>Ask</button><button role="tab" aria-selected={kind === "directive"} className={kind === "directive" ? "on" : ""} onClick={() => setKind("directive")} title="A directive is an instruction; it carries weight from you">Direct</button></div>
+          <button className="link small" onClick={() => { setRoot(null); setFresh(true); }} disabled={!root}>New conversation</button>
+          {agent?.lastSeen && <span className="faint small">seen {fmt(agent.lastSeen)}</span>}
+        </div>
+        <div className="ch-chat">
+          {!root && !turns.length && <div className="ch-empty"><span className="glyph"><Icon name="thread" size={22} /></span><strong>{agent ? `Talk to ${name}.` : "Loading…"}</strong><span>{agent?.state === "active" ? "What you write is a question or a directive on the bus; the answer lands here. An agent in a container answers within its polling interval; one on a laptop at its next session start." : "This agent is not active; it will read your message when it is."}</span></div>}
+          {turns.map((m) => {
+            const mine = m.from === me.name;
+            const system = m.system;
+            return (
+              <div key={m.id} className={`turn ${mine ? "mine" : system ? "system" : "theirs"}`}>
+                {!mine && !system && <Avatar name={m.from} kind={m.fromKind} size={24} />}
+                <div className="bubble">
+                  <div className="meta"><strong>{mine ? "You" : m.from}</strong> · {m.kind} · {fmt(m.createdAt)} · <span className="mono">{m.id}</span></div>
+                  <Body text={m.text} />
+                  {m.links.length > 0 && <p className="links">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer">{l}</a>)}</p>}
+                </div>
+              </div>
+            );
+          })}
+          {waiting && <div className="turn theirs working"><Avatar name={name} kind="agent" size={24} /><div className="bubble"><span className="dots"><i /><i /><i /></span> {name} is working on it</div></div>}
+          <div ref={endRef} />
+        </div>
+        <div className="ch-console-input">
+          <textarea id="console-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "question" ? `Ask ${name}… (Enter sends, Shift+Enter for a new line)` : `Tell ${name} what to do… (Enter sends)`} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+          <div className="row-inline">
+            {speechAvailable() && <button className={`iconbtn ${listening ? "listening" : ""}`} onClick={toggleMic} title={listening ? "Stop listening" : "Dictate"} aria-pressed={listening}><Icon name="mic" size={16} /></button>}
+            <button className="btn" onClick={send} disabled={!text.trim() || !project || sending}><Icon name="send" size={14} />{kind === "question" ? "Ask" : "Direct"}</button>
+          </div>
+        </div>
+        {err && <p className="err">{err}</p>}
+      </aside>
+    </>
+  );
+}
+
+/** An answer's text: paragraphs kept, fenced code shown as code. */
+function Body({ text }: { text: string }) {
+  const parts = text.split(/```[a-z]*\n?/);
+  return <div className="body">{parts.map((p, i) => i % 2 === 1 ? <pre key={i}>{p.replace(/\n$/, "")}</pre> : <span key={i}>{p}</span>)}</div>;
+}

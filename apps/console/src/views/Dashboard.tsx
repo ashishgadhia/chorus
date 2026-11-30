@@ -39,7 +39,7 @@ export function Dashboard({ me }: { me: Me }) {
       </div>
 
       <div className="ch-panel">
-        <header><h2><Icon name="project" size={16} /> Topology<Help k="topology" /></h2><span className="muted small">Chorus conducts {live} {live === 1 ? "project" : "projects"}{off ? ` (${off} disabled)` : ""} with {d.totals.agents} agents and {d.totals.people} people. A project's name opens its definition, its counts open its messages; an agent opens its messages.</span>{off > 0 && <label className="check tools"><input type="checkbox" checked={hideDisabled} onChange={(e) => setHideDisabled(e.target.checked)} /> Hide disabled projects<Help k="hide-disabled" /></label>}</header>
+        <header><h2><Icon name="project" size={16} /> Topology<Help k="topology" /></h2><span className="muted small">Chorus conducts {live} {live === 1 ? "project" : "projects"}{off ? ` (${off} disabled)` : ""} with {d.totals.agents} agents and {d.totals.people} people. A project's name opens its definition, its counts open its messages; an agent opens its console, where you talk to it.</span>{off > 0 && <label className="check tools"><input type="checkbox" checked={hideDisabled} onChange={(e) => setHideDisabled(e.target.checked)} /> Hide disabled projects<Help k="hide-disabled" /></label>}</header>
         <Topology d={d} hideDisabled={hideDisabled} />
       </div>
 
@@ -53,7 +53,7 @@ export function Dashboard({ me }: { me: Me }) {
           <header><h2><Icon name="people" size={16} /> Busiest<Help k="busiest" /></h2><span className="muted small">senders in the window, Chorus and Conductor aside</span></header>
           <ul className="ch-members">{d.busiest.map((b) => <li key={b.kind + b.name}><Avatar name={b.name} kind={b.kind as "agent" | "person"} size={22} /><a href={`#messages=member:${encodeURIComponent(b.name)}`}>{b.name}</a><span className="muted">{b.count}</span><span className="bar"><i style={{ width: `${Math.round((b.count / Math.max(1, d.busiest[0]?.count ?? 1)) * 100)}%` }} /></span></li>)}{!d.busiest.length && <li className="faint">nothing yet in this window</li>}</ul>
           <h3>Agents</h3>
-          <ul className="ch-members">{d.agents.map((a) => <li key={a.id}><span className={`light ${a.light}`} title={LIGHT_WORD[a.light]} /><Avatar name={a.name} kind="agent" size={22} /><a href={`#messages=member:${encodeURIComponent(a.name)}`}>{a.name}</a><span className="muted small">{a.state} · {a.lastSeen ? `seen ${ago(a.lastSeen)}` : "never seen"}{a.open ? ` · ${a.open} open` : ""}</span></li>)}</ul>
+          <ul className="ch-members">{d.agents.map((a) => <li key={a.id}><span className={`light ${a.light}`} title={LIGHT_WORD[a.light]} /><Avatar name={a.name} kind="agent" size={22} /><a href={`#talk=${encodeURIComponent(a.name)}`} title={`Talk to ${a.name}`}>{a.name}</a><span className="muted small">{a.state} · {a.lastSeen ? `seen ${ago(a.lastSeen)}` : "never seen"}{a.open ? ` · ${a.open} open` : ""}</span><a className="link small" href={`#messages=member:${encodeURIComponent(a.name)}`} title="Its messages">record</a></li>)}</ul>
         </div>
       </div>
     </section>
@@ -97,7 +97,7 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
     : <div className="ch-empty"><span className="glyph"><Icon name="project" size={22} /></span><strong>No projects yet.</strong><span>Create one and add agents to see the topology.</span></div>;
   return (
     <div className="ch-topology">
-      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light. A project's name opens its definition and its counts open its messages.">
+      <svg viewBox={`0 0 ${w} ${h}`} role="img" aria-label="Topology: Chorus conducts each project, and each project's agents hang under it with a status light. A project's name opens its definition, its counts open its messages, an agent opens its console.">
         {rows.map((r) => <path key={r.p.id} className={r.p.disabled ? "off" : ""} d={`M ${left + 110} ${rootY} C ${left + 200} ${rootY}, ${px - 90} ${r.y}, ${px} ${r.y}`} fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />)}
         {rows.flatMap((r) => r.agents.map((e) => <path key={r.p.id + e.a.id} className={r.p.disabled ? "off" : ""} d={`M ${px + 280} ${r.y} C ${px + 340} ${r.y}, ${ax - 60} ${e.y}, ${ax} ${e.y}`} fill="none" stroke="var(--line)" strokeWidth="1.5" />))}
         <g className="node root"><rect x={left} y={rootY - 22} width="110" height="44" rx="12" /><text x={left + 55} y={rootY + 5} textAnchor="middle" className="title">Chorus</text></g>
@@ -129,7 +129,7 @@ function Topology({ d, hideDisabled }: { d: Stats; hideDisabled: boolean }) {
           </g>
         ); })}
         {rows.flatMap((r) => r.agents.map((e) => (
-          <a key={r.p.id + e.a.id} href={`#messages=member:${encodeURIComponent(e.a.name)}`}>
+          <a key={r.p.id + e.a.id} href={`#talk=${encodeURIComponent(e.a.name)}`}><title>{`Talk to ${e.a.name}`}</title>
             <g className={`node agent ${r.p.disabled ? "off" : ""}`}>
               <rect x={ax} y={e.y - 17} width="300" height="34" rx="10" />
               <circle cx={ax + 16} cy={e.y} r="5" className={`light ${e.a.light}`} />
