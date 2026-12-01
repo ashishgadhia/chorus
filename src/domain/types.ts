@@ -1,5 +1,6 @@
 // The record shapes Chorus stores. One database, seven collections (docs/specs/chorus.md §11).
 import { z } from "zod";
+import type { Binary } from "mongodb";
 
 export const KINDS = ["directive", "notice", "request", "question", "answer"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -171,7 +172,12 @@ export interface MessageDoc {
   createdAt: Date;
   system: boolean;              // written by Chorus or Conductor, not by a member
   progress?: Progress | null;   // a recipient's work in flight: the answer as it grows and the step it is on; cleared when the item is done
+  attachments?: AttachmentRef[]; // files the sender uploaded and named on this message; the bytes are in the files collection
 }
+/** A file on a message: what the record carries; the bytes live in the files collection. */
+export interface AttachmentRef { id: string; name: string; type: string; size: number }
+/** A file a member uploaded into a project: bound to the message that names it, dropped by the sweep if none does within a day. */
+export interface FileDoc { _id: string; projectId: string; name: string; type: string; size: number; sha256: string; data: Binary; by: MemberRef; messageId: string | null; createdAt: Date }
 /** What an agent says while it works on an item: the text so far and the tool it reaches for. Not part of the record; the answer is. */
 export interface Progress { by: string; byId: string; text: string; step: string | null; at: Date }
 

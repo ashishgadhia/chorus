@@ -10,6 +10,7 @@ import { Help } from "../help";
 import { hostIcon, hostDetail } from "../host";
 import { TerminalPane } from "./Terminal";
 import { SignInCard, SignOutButton } from "./SignIn";
+import { Attachments, AttachChips, upload, ACCEPT, type AttachmentRef } from "../attachments";
 
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -75,13 +76,29 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
   };
   useEffect(() => () => { rec.current?.abort(); if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }, []);
 
+  // attachments: pasted, dropped or picked files go up at once and ride on the next message as chips until it is sent
+  const [files, setFiles] = useState<AttachmentRef[]>([]);
+  const [uploading, setUploading] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const addFiles = async (list: ArrayLike<File>) => {
+    if (!project) return;
+    for (const f of Array.from(list)) {
+      setUploading((n) => n + 1);
+      try { const a = await upload(project, f); setFiles((xs) => xs.length < 5 ? [...xs, a] : xs); setErr(null); }
+      catch (e) { setErr((e as Error).message); }
+      finally { setUploading((n) => n - 1); }
+    }
+  };
+  const removeFile = (a: AttachmentRef) => { setFiles((xs) => xs.filter((x) => x.id !== a.id)); api("DELETE", `/files/${a.id}`).catch(() => null); };
+
   const send = async () => {
-    const t = text.trim(); if (!t || !project || sending) return;
+    const t = text.trim(); if ((!t && !files.length) || !project || sending || uploading > 0) return;
     setSending(true); setErr(null);
     try {
-      const m = await api<{ id: string }>("POST", "/messages", { project, to: [name], kind, text: t, priority: "now", ...(root && !fresh ? { re: root } : {}) });
+      const m = await api<{ id: string }>("POST", "/messages", { project, to: [name], kind, text: t || files.map((f) => f.name).join(", "), priority: "now", ...(root && !fresh ? { re: root } : {}), ...(files.length ? { attachments: files.map((f) => f.id) } : {}) });
       if (!root || fresh) { setRoot(m.id); setFresh(false); }
-      setText("");
+      setText(""); setFiles([]);
       await thread.reload();
     } catch (e) { setErr((e as Error).message); } finally { setSending(false); }
   };
@@ -119,6 +136,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
                 <div className="bubble">
                   <div className="meta"><strong>{mine ? "You" : m.from}</strong> · {m.kind} · {fmt(m.createdAt)} · <span className="mono">{m.id}</span></div>
                   <Body text={m.text} />
+                  <Attachments list={m.attachments} />
                   {m.links.length > 0 && <p className="links">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer">{l}</a>)}</p>}
                 </div>
               </div>
@@ -131,11 +149,14 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
             </div></div>); })()}
           <div ref={endRef} />
         </div>
-        {agent && mayTerminal && signedOut ? <SignInCard agent={agent} onChanged={() => roster.reload()} /> : <div className="ch-console-input">
-          <textarea id="console-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "question" ? `Ask ${name}… (Enter sends, Shift+Enter for a new line)` : `Tell ${name} what to do… (Enter sends)`} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+        {agent && mayTerminal && signedOut ? <SignInCard agent={agent} onChanged={() => roster.reload()} /> : <div className={`ch-console-input ${dragging ? "dragging" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}>
+          <AttachChips list={files} onRemove={removeFile} />
+          <textarea id="console-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "question" ? `Ask ${name}… (Enter sends, Shift+Enter for a new line; paste or drop a screenshot)` : `Tell ${name} what to do… (Enter sends)`} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} onPaste={(e) => { const fs = e.clipboardData?.files; if (fs && fs.length) { e.preventDefault(); addFiles(fs); } }} />
           <div className="row-inline">
+            <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+            <button className="iconbtn" id="console-attach" onClick={() => picker.current?.click()} title="Attach a file: an image, a PDF or text (or paste or drop one)" disabled={!project}><Icon name="plus" size={16} /></button>
             {speechAvailable() && <button className={`iconbtn ${listening ? "listening" : ""}`} onClick={toggleMic} title={listening ? "Stop listening" : "Dictate"} aria-pressed={listening}><Icon name="mic" size={16} /></button>}
-            <button className="btn" onClick={send} disabled={!text.trim() || !project || sending}><Icon name="send" size={14} />{kind === "question" ? "Ask" : "Direct"}</button>
+            <button className="btn" onClick={send} disabled={(!text.trim() && !files.length) || !project || sending || uploading > 0}><Icon name="send" size={14} />{uploading > 0 ? "Uploading…" : kind === "question" ? "Ask" : "Direct"}</button>
           </div>
         </div>}
         </>}

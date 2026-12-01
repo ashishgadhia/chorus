@@ -12,6 +12,7 @@ import { activeMembers, projectByName, projectsOf, isMember, governanceOf, laneO
 import { getSettings } from "./settings.js";
 import { evaluate, type EvalRecipient } from "./governance.js";
 import { deliverRecipient } from "./delivery.js";
+import { attachable, bindFiles } from "./files.js";
 
 export const SendSchema = z.object({
   project: z.string().min(1).max(60),
@@ -22,6 +23,7 @@ export const SendSchema = z.object({
   priority: z.enum(PRIORITIES).default("whenever"),
   links: z.array(z.string().url().max(500)).max(20).default([]),
   asks: z.array(z.string().min(1).max(60)).max(20).default([]),
+  attachments: z.array(z.string().regex(/^f_[0-9a-f]+$/)).max(5).optional(),   // ids of the sender's own uploads into the project
 });
 export type SendInput = z.infer<typeof SendSchema>;
 
@@ -114,10 +116,12 @@ export async function send(ctx: Ctx, from: MemberRef, input: SendInput, opts: { 
   }
   const { toEveryone, refs } = await resolveRecipients(ctx, project, from, input.to);
   const { record, recipients } = opts.system ? { record: null, recipients: refs.map((r) => blankRecipient(r, input.kind, ctx.now())) } : await govern(ctx, project, from, input, refs);
+  const attachments = input.attachments?.length ? await attachable(ctx, from, project._id, input.attachments) : [];
   const { id, seq } = await nextMessageId(ctx.store);
   const now = ctx.now();
-  const doc: MessageDoc = { _id: id, seq, projectId: project._id, projectName: project.name, from, toEveryone, recipients, kind: input.kind, re: input.re ?? null, priority: input.priority, text: input.text, links: input.links, asks: input.asks ?? [], governance: record, createdAt: now, system: !!opts.system };
+  const doc: MessageDoc = { _id: id, seq, projectId: project._id, projectName: project.name, from, toEveryone, recipients, kind: input.kind, re: input.re ?? null, priority: input.priority, text: input.text, links: input.links, asks: input.asks ?? [], ...(attachments.length ? { attachments } : {}), governance: record, createdAt: now, system: !!opts.system };
   await ctx.store.messages.insertOne(doc);
+  await bindFiles(ctx, attachments.map((a) => a.id), id);
   if (record && record.verdict !== "clear") await announceVerdict(ctx, doc, project);
   return doc;
 }
@@ -204,6 +208,7 @@ export function viewFor(m: MessageDoc, me: MemberRef) {
     governance: m.governance ? { verdict: m.governance.verdict, outcome: r ? (r.refused ? "refused" : r.deniedAt ? "denied" : r.held ? "waiting for approval" : r.approvedAt ? "approved" : "clear") : m.governance.verdict === "hold" ? (m.recipients.some((x) => x.held) ? "waiting for approval" : m.recipients.every((x) => x.deniedAt) ? "denied" : "approved") : m.governance.verdict === "refuse" ? "refused" : "clear", capabilities: m.governance.capabilities, declared: m.governance.declared, classified: m.governance.classified, confidence: m.governance.confidence, rationale: m.governance.rationale, classifier: m.governance.classifier, reasons: m.governance.reasons, review: m.governance.review } : null,
     asks: m.asks ?? [],
     progress: m.progress ? { by: m.progress.by, text: m.progress.text, step: m.progress.step, at: m.progress.at.toISOString() } : null,
+    attachments: m.attachments ?? [],
   };
 }
 export type MessageView = ReturnType<typeof viewFor>;

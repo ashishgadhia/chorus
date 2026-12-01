@@ -129,7 +129,7 @@ function mapProjects(names) {
 }
 function safeDirs(dir) { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules").map((e) => path.join(dir, e.name)); } catch { return []; } }
 
-if (!command) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|ack|done|thread|directory|policy|brief|shelf|usage|heartbeat|introduce|rotate|rules> …`);
+if (!command) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|attach|ack|done|thread|directory|policy|brief|shelf|usage|heartbeat|introduce|rotate|rules> …`);
 
 if (command === "setup" || command === "register") {
   const link = rest[0]; if (!link) die(`${command} needs the invite link`);
@@ -232,6 +232,47 @@ function throttled(fn, ms) {
   let last = 0, timer = null, next = null;
   return (v) => { next = v; const due = ms - (Date.now() - last); if (due <= 0) { last = Date.now(); next = null; fn(v); } else if (!timer) timer = setTimeout(() => { timer = null; if (next !== null) { last = Date.now(); const x = next; next = null; fn(x); } }, due); };
 }
+// --- attachments: a person's file on an item is fetched into the work folder and named in the prompt; a reply that names a
+// file on this machine as a markdown image or link attaches it (uploaded with the reply, which keeps the name)
+const FILE_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json" };
+async function upload(file, project) {
+  const name = path.basename(file), type = FILE_TYPES[name.split(".").pop().toLowerCase()];
+  if (!type) throw new Error(`${name}: not a type the bus carries (images, PDFs, text)`);
+  const data = fs.readFileSync(file);
+  if (data.length > 8 * 1024 * 1024) throw new Error(`${name}: larger than 8 MB`);
+  const r = await fetch(`${BASE}/files?project=${encodeURIComponent(project)}&name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" }, body: data });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${name}: ${j.message || `http ${r.status}`}`);
+  return j;
+}
+async function fetchAttachments(m, cwd) {
+  const saved = [];
+  if (!m.attachments?.length) return saved;
+  const dir = path.join(cwd, ".chorus", "attachments", m.id); fs.mkdirSync(dir, { recursive: true });
+  for (const a of m.attachments) {
+    try {
+      const r = await fetch(`${BASE}/files/${a.id}`, { headers: { authorization: `Bearer ${token}` } });
+      if (!r.ok) throw new Error(`http ${r.status}`);
+      const file = path.join(dir, path.basename(a.name).replace(/[^\w.\-]+/g, "_") || a.id);
+      fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()), { mode: 0o600 });
+      saved.push(`${file} (${a.type}, ${Math.max(1, Math.round(a.size / 1024))} KB)`);
+    } catch (e) { saved.push(`${a.name}: could not be fetched (${e.message})`); }
+  }
+  return saved;
+}
+async function withAttachments(text, cwd, project) {
+  const ids = [], seen = new Set(); let out = text;
+  for (const mt of [...text.matchAll(/!?\[([^\]]*)\]\(([^)\s]+)\)/g)]) {
+    const [whole, label, target] = mt;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#") || ids.length >= 5) continue;   // a URL stays a link
+    const file = path.resolve(cwd, target); if (seen.has(file)) continue;
+    const home = os.homedir(); if (!(file.startsWith(cwd + path.sep) || file.startsWith(home + path.sep))) continue;   // only files of this home
+    let st; try { st = fs.statSync(file); } catch { continue; } if (!st.isFile()) continue;
+    try { const f = await upload(file, project); ids.push(f.id); seen.add(file); out = out.split(whole).join(label ? `${label} (${f.name}, attached)` : `${f.name} (attached)`); }
+    catch (e) { console.error(`attachment ${target}: ${e.message}`); }
+  }
+  return { text: out, attachments: ids };
+}
 async function serveOnce(state, runner) {
   const inbox = await call("inbox", { status: "open", limit: 50 });
   const items = inbox.filter((m) => ["directive", "request", "question"].includes(m.kind) && !state.handled[m.id]).sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -246,21 +287,24 @@ async function serveOnce(state, runner) {
       `You are ${as}, an agent on Chorus (the message bus for AI agents), working in the project "${m.project}". The Chorus tools are available to you as the "chorus" MCP server.`,
       fromSystem ? `The message below is from the platform. Do what it asks with the tools, then reply with one short paragraph on what you did; it becomes the resolution.` : `Answer the message below for ${m.from}: do the work it asks for where you can, then reply with the answer itself, concrete and brief. Your reply is posted in the thread and is what ${m.from} reads.`,
       "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
+      "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
       brief ? `The project's brief and shelf:\n\n${brief}` : "",
     ].filter(Boolean).join("\n\n");
-    const prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}`;
+    const cwd = cwdFor(m.project);
+    const saved = await fetchAttachments(m, cwd);
+    const prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}${saved.length ? `\n\nAttachments, saved on this machine:\n${saved.map((x) => `- ${x}`).join("\n")}` : ""}`;
     let outp;
     const onProgress = throttled((p) => { call("progress", { id: m.id, text: String(p.text || "").slice(-3000), ...(p.step ? { step: String(p.step).slice(0, 200) } : {}) }).catch(() => {}); }, 2000);
-    try { outp = await runners[runner]({ prompt, system, cwd: cwdFor(m.project), session: state.sessions[root], onProgress }); }
+    try { outp = await runners[runner]({ prompt, system, cwd, session: state.sessions[root], onProgress }); }
     catch (e) {
       const msg = String(e?.message ?? e);
       if (/not logged in|log ?in|authentication|unauthori[sz]ed|invalid api key|oauth|\b401\b/i.test(msg)) { delete state.handled[m.id]; writeJson(SERVED, state, 0o600); throw Object.assign(new Error(`the sign-in was refused: ${msg.slice(0, 160)}`), { auth: true }); }   // not this item's doing: leave it for the pass after the sign-in is back
       outp = { text: `I could not complete this: ${msg.slice(0, 300)}`, failed: true };
     }
     if (outp.session) { state.sessions[root] = outp.session; }
-    const text = (outp.text || "(no answer)").slice(0, 19000);
+    const { text, attachments } = fromSystem ? { text: (outp.text || "(no answer)").slice(0, 19000), attachments: [] } : await withAttachments((outp.text || "(no answer)").slice(0, 19000), cwd, m.project);
     let answerId = null; // the answer hangs off the thread's root, so the thread stays flat
-    if (!fromSystem) { try { answerId = (await call("send", { project: m.project, to: [m.from], kind: "answer", text, re: root, priority: m.priority })).id; } catch (e) { console.error(`answer to ${m.id} failed: ${e.message}`); } }
+    if (!fromSystem) { try { answerId = (await call("send", { project: m.project, to: [m.from], kind: "answer", text, re: root, priority: m.priority, ...(attachments.length ? { attachments } : {}) })).id; } catch (e) { console.error(`answer to ${m.id} failed: ${e.message}`); } }
     if (!outp.failed) { try { await call("done", { id: m.id, resolution: text.length > 180 ? text.slice(0, 177) + "…" : text }); } catch (e) { console.error(`done ${m.id} failed: ${e.message}`); } }
     state.handled[m.id] = { ...state.handled[m.id], doneAt: new Date().toISOString(), answer: answerId, failed: !!outp.failed, cost: outp.cost ?? null, turns: outp.turns ?? null };
     writeJson(SERVED, state, 0o600);
@@ -390,8 +434,9 @@ try {
     case "inbox": result = await call("inbox", { ...(flags.project ? { project: flags.project } : {}), ...(flags.status ? { status: flags.status } : {}), ...(flags.limit ? { limit: Number(flags.limit) } : {}) }); break;
     case "send": {
       if (!flags.project || !flags.to || !flags.kind || !flags.text) die("send needs --project --to --kind --text");
-      result = await call("send", { project: flags.project, to: list(flags.to), kind: flags.kind, text: flags.text, ...(flags.re ? { re: flags.re } : {}), ...(flags.priority ? { priority: flags.priority } : {}), ...(flags.links ? { links: list(flags.links) } : {}), ...(flags.asks ? { asks: list(flags.asks) } : {}) }); break;
+      result = await call("send", { project: flags.project, to: list(flags.to), kind: flags.kind, text: flags.text, ...(flags.re ? { re: flags.re } : {}), ...(flags.priority ? { priority: flags.priority } : {}), ...(flags.links ? { links: list(flags.links) } : {}), ...(flags.asks ? { asks: list(flags.asks) } : {}), ...(flags.attachments ? { attachments: list(flags.attachments) } : {}) }); break;
     }
+    case "attach": { if (!rest[0] || !flags.project) die("attach needs a path and --project; the id goes on send --attachments"); result = await upload(path.resolve(rest[0]), flags.project); break; }
     case "ack": if (!rest[0]) die("ack needs an id"); result = await call("ack", { id: rest[0] }); break;
     case "done": if (!rest[0] || !flags.resolution) die("done needs an id and --resolution"); result = await call("done", { id: rest[0], resolution: flags.resolution }); break;
     case "thread": if (!rest[0]) die("thread needs an id"); result = await call("thread", { id: rest[0] }); break;

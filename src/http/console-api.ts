@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
 import { terminalsOnline, askDaemon } from "./terminal.js";
+import { rawFileBody, uploadMeta, sendFile } from "./files.js";
+import { putFile, getFile, dropFile } from "../domain/files.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
@@ -73,6 +75,10 @@ export function consoleApi(ctx: Ctx): Router {
 
   r.get("/messages/:id/thread", wrap(async (req, res) => { res.json(await thread(ctx, req.session!.me, req.params.id, { admin: true })); }));
   r.post("/messages", wrap(async (req, res) => { const m = await send(ctx, req.session!.me, body(SendSchema, req.body)); res.status(201).json(viewFor(m, req.session!.me)); }));
+  // attachments: a person's upload into a project (pasted or dropped on the agent console), named on the message sent next; read by any admin
+  r.put("/files", rawFileBody(), wrap(async (req, res) => { const { project, name, type } = uploadMeta(req); res.status(201).json(await putFile(ctx, req.session!.me, project, { name, type, data: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0) })); }));
+  r.get("/files/:id", wrap(async (req, res) => { sendFile(res, await getFile(ctx, req.session!.me, req.params.id, { admin: true })); }));
+  r.delete("/files/:id", wrap(async (req, res) => { await dropFile(ctx, req.session!.me, req.params.id); res.json({ ok: true }); }));
   r.post("/messages/:id/ack", wrap(async (req, res) => { res.json(await ack(ctx, req.session!.me, req.params.id)); }));
   r.post("/messages/:id/done", wrap(async (req, res) => { res.json(await done(ctx, req.session!.me, req.params.id, body(z.object({ resolution: z.string().min(1).max(2000) }), req.body).resolution)); }));
 

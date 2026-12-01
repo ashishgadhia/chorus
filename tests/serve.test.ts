@@ -133,4 +133,40 @@ describe("serve", () => {
       expect(answered[0].recipients.find((r: any) => r.name === "Canary").status).toBe("done");
     } finally { child.kill(); }
   });
+
+  it("an attachment on a question lands in the work folder and the prompt names it", async () => {
+    const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+    const up = await fetch(`${h.base}/api/console/files?project=sandbox&name=shot.png&type=image/png`, { method: "PUT", headers: { cookie: creator, "content-type": "application/octet-stream" }, body: png });
+    const f = await up.json() as { id: string };
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "What is in this screenshot?", priority: "now", attachments: [f.id] });
+    expect(asked.status).toBe(201);
+    const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "echo", "--no-usage")).stdout);
+    expect(r.served).toBe(1);
+    const saved = path.join(home, ".chorus", "attachments", asked.body.id, "shot.png");
+    expect(fs.existsSync(saved)).toBe(true); expect(fs.readFileSync(saved).equals(png)).toBe(true);
+    const answer = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body.find((m: any) => m.kind === "answer");
+    expect(answer.text).toBe(`echo: What is in this screenshot?\n\nAttachments, saved on this machine:\n- ${saved} (image/png, 1 KB)`);
+  });
+
+  it("a reply that names a file on this machine as a markdown image attaches it; the reply keeps the name", async () => {
+    const bin = path.join(home, "bin-attach"); fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(path.join(home, "shots"), { recursive: true });
+    fs.writeFileSync(path.join(home, "shots", "dash.png"), Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"));
+    fs.writeFileSync(path.join(bin, "claude"), [
+      "#!/bin/sh",
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi`,
+      `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Here is the capture: ![the dashboard](shots/dash.png) and the docs: [the spec](https://example.org/spec)","session_id":"s-attach","total_cost_usd":0.01,"usage":{}}'`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "Show me the dashboard.", priority: "now" });
+    const prev = extraEnv; extraEnv = { PATH: `${bin}:/usr/bin:/bin` };
+    try {
+      const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "claude", "--no-usage")).stdout);
+      expect(r.served).toBe(1);
+    } finally { extraEnv = prev; }
+    const answer = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body.find((m: any) => m.kind === "answer");
+    expect(answer.text).toBe("Here is the capture: the dashboard (dash.png, attached) and the docs: [the spec](https://example.org/spec)");
+    expect(answer.attachments).toHaveLength(1); expect(answer.attachments[0]).toMatchObject({ name: "dash.png", type: "image/png", size: 16 });
+    expect((await fetch(`${h.base}/api/console/files/${answer.attachments[0].id}`, { headers: { cookie: creator } })).status).toBe(200);
+  });
 });

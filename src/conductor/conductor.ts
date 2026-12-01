@@ -7,6 +7,7 @@ import { CONDUCTOR_SENDER, BENCH, type Kind, type MessageDoc, type Priority } fr
 import { getSettings } from "../domain/settings.js";
 import { systemNotice } from "../domain/messages.js";
 import { expireInvites } from "../domain/agents.js";
+import { sweepFiles } from "../domain/files.js";
 import { enabledProjectIds } from "../domain/projects.js";
 import { usageStatus } from "../domain/usage.js";
 import { nyParts, addDays } from "../domain/clock.js";
@@ -89,6 +90,8 @@ export class Conductor {
       }
       const digests = await this.digest(settings.digestHour, now);
       const expired = await expireInvites(this.ctx);
+      const dropped = await sweepFiles(this.ctx).catch(() => 0);   // uploads no message named within a day
+      if (dropped) this.ctx.log.info({ dropped }, "unattached files dropped");
       const connectors = await this.sweepConnectors(now, settings);
       const usageNudges = await this.nudgeUsage(now);
       if (delivered || nudged || escalated || digests || expired || connectors || usageNudges) this.ctx.log.info({ delivered, nudged, escalated, digests, expired, connectors, usageNudges }, "conductor tick");

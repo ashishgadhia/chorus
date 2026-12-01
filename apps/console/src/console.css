@@ -431,3 +431,16 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-agent-signin .row-inline { flex-wrap: wrap; margin-top: 0.3rem; }
 .ch-agent-signin input { font: inherit; font-family: var(--font-mono); font-size: 0.85rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--raised); color: var(--fg); flex: 1 1 16rem; min-width: 0; }
 .ch-agent-signin .dots { display: inline-flex; gap: 3px; vertical-align: middle; }
+
+/* attachments: images inline in a bubble, other files as a link; the chips of files about to be sent */
+.ch-attachments { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.45rem; }
+.ch-attachments img { display: block; max-width: 100%; max-height: 18rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); }
+.ch-attachments a.file { display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--line); border-radius: 999px; padding: 0.25rem 0.65rem; font-size: 0.82rem; color: var(--fg); text-decoration: none; background: var(--surface); }
+.ch-attachments a.file .faint { font-size: 0.75rem; }
+.ch-attach-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ch-attach-chips .chip { display: inline-flex; align-items: center; gap: 0.4rem; border: 1px solid var(--line-strong); border-radius: 999px; padding: 0.2rem 0.35rem 0.2rem 0.3rem; font-size: 0.8rem; background: var(--raised); max-width: 100%; }
+.ch-attach-chips .chip img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; }
+.ch-attach-chips .chip .name { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-attach-chips .chip .faint { font-size: 0.72rem; }
+.iconbtn.tiny { width: 20px; height: 20px; padding: 0; }
+.ch-console-input.dragging { outline: 2px dashed var(--spot); outline-offset: 4px; border-radius: var(--radius-sm); }

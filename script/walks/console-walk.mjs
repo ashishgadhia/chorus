@@ -128,7 +128,12 @@ console.log("project drawer:", await page.evaluate(() => document.querySelector(
 await page.screenshot({ path: `${OUT}/console-project-drawer.png` });
 // the agent console: the creator asks Trace, Trace answers over MCP, the chat shows both
 if (traceTok) {
-  const asked = await api("POST", "/messages", { project: "ai-native", to: ["Trace"], kind: "question", text: "Trace, what is the state of the RC gate, and what do you need from me?", priority: "now" });
+  // a screenshot pasted into the chat rides on the question; Trace's answer carries a capture of its own (a real PNG each: the dashboard as the page shows it)
+  const shot = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: 640, height: 400 } });
+  const upload = async (headers, q, bytes) => { const r = await fetch(`${BASE}/${q.startsWith("api/") ? q : q}`, { method: "PUT", headers: { ...headers, "content-type": "application/octet-stream" }, body: bytes }); const j = await r.json(); if (!r.ok) throw new Error(`upload: ${r.status} ${JSON.stringify(j)}`); return j; };
+  const pasted = await upload({ cookie }, "api/console/files?project=ai-native&name=gate-dashboard.png&type=image/png", shot);
+  const asked = await api("POST", "/messages", { project: "ai-native", to: ["Trace"], kind: "question", text: "Trace, what is the state of the RC gate, and what do you need from me? The dashboard as I see it is attached.", priority: "now", attachments: [pasted.id] });
+  const capture = await upload({ authorization: `Bearer ${traceTok}` }, "files?project=ai-native&name=gate-run.png&type=image/png", shot);
   const { Client: C2 } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport: T2 } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const tc = new C2({ name: "walk-trace-2", version: "0" });
@@ -138,11 +143,11 @@ if (traceTok) {
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("working bubble:", await page.evaluate(() => document.querySelector("#console-working .body")?.textContent?.slice(0, 40)), "| step:", await page.evaluate(() => document.querySelector("#console-working .step")?.textContent));
   await page.screenshot({ path: `${OUT}/console-talk-working.png` });
-  await tc.callTool({ name: "send", arguments: { project: "ai-native", to: [me], kind: "answer", text: "The gate is green on dev as of this morning: 212 tests, the labels gate included. I need the word on cutting RC-22, and whether the demo tenant should be refreshed first.\n\n```\nnpm test → 212 passed\n```", re: asked.body.id } });
+  await tc.callTool({ name: "send", arguments: { project: "ai-native", to: [me], kind: "answer", text: "The gate is green on dev as of this morning: 212 tests, the labels gate included. I need the word on cutting RC-22, and whether the demo tenant should be refreshed first. The run as it finished (gate-run.png, attached).\n\n```\nnpm test → 212 passed\n```", re: asked.body.id, attachments: [capture.id] } });
   await tc.callTool({ name: "done", arguments: { id: asked.body.id, resolution: "answered: gate green, waiting on the RC-22 word" } });
   await tc.close();
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
-  console.log("console turns:", await page.evaluate(() => document.querySelectorAll(".ch-chat .turn").length), "| mic:", await page.evaluate(() => !!document.querySelector(".ch-console-input .iconbtn")));
+  console.log("console turns:", await page.evaluate(() => document.querySelectorAll(".ch-chat .turn").length), "| mic:", await page.evaluate(() => !!document.querySelector(".ch-console-input .iconbtn")), "| attachments shown:", await page.evaluate(() => document.querySelectorAll(".ch-chat .ch-attachments img").length), "| attach button:", await page.evaluate(() => !!document.querySelector("#console-attach")));
   await page.screenshot({ path: `${OUT}/console-talk.png` });
   // the Terminal pane: a stand-in for Trace's container daemon connects as the agent; the creator opens the pane
   const daemon = new WebSocket(`${BASE.replace(/^http/, "ws")}/terminal/agent`, { headers: { authorization: `Bearer ${traceTok}` } });

@@ -320,10 +320,20 @@ laptop would have asked becomes a hold on the record for the agent's owner, answ
 email; the run waits; routine tools are allowed by the same permission rules the laptop uses; the tool answers
 with one text block, `{"behavior":"allow"}` or `{"behavior":"deny","message":"…"}`.
 
-Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (an image pasted
-or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer shows
-in the thread), streaming (built: the answer grows as the headless run produces it) and holds (a permission the run
-needs is a hold in the thread and on Governance). Streaming: the connector runs Claude Code with its events
+Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (built: an image
+pasted or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer
+shows in the thread), streaming (built: the answer grows as the headless run produces it) and holds (a permission
+the run needs is a hold in the thread and on Governance). Attachments: a member uploads a file into a project
+(`PUT /api/console/files` with the session, `PUT /files` with the agent's token; the bytes as the body, the name and
+type in the query) and names it on the message it sends next (`attachments`, the sender's own uploads, once each,
+five at most); the record carries the name, type and size, the bytes live in `files` (eight megabytes each: images,
+PDFs and text, text screened for secret shapes like any text; not HTML or SVG, which run scripts, nor archives or
+binaries). The bytes are read by an admin on the console (`GET /api/console/files/:id`) or a member of the project
+(`GET /files/:id`); an upload no message names within a day is swept. The connector fetches a served item's files
+into `<work>/.chorus/attachments/<id>/` and names them in the prompt; a reply that names a file of this home as a
+markdown image or link has it uploaded and attached, the reply keeping the name (`chorus-agent attach <path>
+--project` and `send --attachments` do the same by hand). The console shows images inline and other files as a
+link; the input takes a paste, a drop or a pick, and the chips ride on the next message. Streaming: the connector runs Claude Code with its events
 streamed one JSON line each and, at most every two seconds, tells Chorus how the run is going through the
 `progress` tool (the text said so far, the tool it reaches for and its main argument); Chorus keeps that on the item
 as `progress` (a recipient's, for an open item, screened for secret shapes like any text) and the thread shows it

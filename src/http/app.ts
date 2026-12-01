@@ -7,6 +7,7 @@ import type { Ctx } from "../domain/context.js";
 import { authRouter, sessionMiddleware } from "./auth.js";
 import { registerRouter } from "./register.js";
 import { mcpHandler } from "./mcp.js";
+import { filesRouter } from "./files.js";
 import { consoleApi } from "./console-api.js";
 import { ChorusError } from "../domain/types.js";
 
@@ -23,6 +24,7 @@ export function buildApp(ctx: Ctx, opts: { consoleDir?: string } = {}): Express 
 
   app.use(registerRouter(ctx));
   app.all("/mcp", express.json({ limit: "1mb" }), (req, res, next) => mcpHandler(ctx)(req, res).catch(next));
+  app.use(filesRouter(ctx));   // attachments for agents: PUT /files, GET /files/:id, the bearer token as on /mcp
   app.use(sessionMiddleware(ctx));
   app.use(authRouter(ctx));
   app.use("/api/console", consoleApi(ctx));

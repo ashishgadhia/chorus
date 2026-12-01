@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
+import { Attachments } from "../attachments";
 import { Help } from "../help";
 
 const KINDS = ["directive", "notice", "request", "question", "answer"];
@@ -90,6 +91,7 @@ export function Thread({ id, me, onClose, onChanged, live }: { id: string; me: M
           <article key={m.id} className={`ch-msg ${i === 0 ? "root" : ""}`}>
             <header><Avatar name={m.from} kind={m.fromKind} size={22} /><strong>{m.from}</strong><span>→ {m.to.join(", ")}</span><span className={`pill kind-${m.kind}`}>{m.kind}</span><span className={`pill pri-${m.priority}`}>{m.priority}</span><span>{fmt(m.createdAt)} · {m.project}{i > 0 ? ` · ${m.id}` : ""}</span></header>
             <p className="body">{m.text}</p>
+            <Attachments list={m.attachments} />
             {m.links.length > 0 && <p className="links">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer">{l}</a>)}</p>}
             {m.recipients && m.recipients.length > 0 && (
               <ul className="ch-recipients">{m.recipients.map((r) => <li key={r.name}><Icon name={r.doneAt ? "check" : r.ackedAt ? "check" : r.escalatedAt ? "dead" : r.deliveredAt ? "clock" : "mail"} size={13} />{r.name}: {r.doneAt ? `done (${r.resolution})` : r.ackedAt ? "acknowledged" : r.escalatedAt ? `escalated, ${r.nudges} nudges` : r.deliveredAt ? `delivered, waiting${r.nudges ? `, ${r.nudges} nudges` : ""}` : "not yet delivered"}</li>)}</ul>
