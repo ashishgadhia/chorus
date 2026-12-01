@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help, type HelpKey } from "../help";
+import { PermissionAsk } from "./Permission";
 
 type RuleMode = "clear" | "approve" | "forbid";
 interface Rule { capability: string; mode: RuleMode; lanes?: string[]; approvers?: string[]; approverNames?: string[] }
@@ -51,8 +52,8 @@ function Approvals({ me, approvals, reload }: { me: Me; approvals: Approval[] | 
         <article key={m.id} className="ch-card">
           <header><span className="cardicon spot"><Icon name="shield" size={18} /></span><h2><a href={`#m=${m.id}`}>{m.id}</a></h2><span className={`pill kind-${m.kind}`}>{m.kind}</span><span className={`pill pri-${m.priority}`}>{m.priority}</span>{m.governance?.review && <span className="pill st-quiet"><Icon name="quiet" size={11} />review</span>}</header>
           <p className="muted small"><span className="who"><Avatar name={m.from} kind={m.fromKind} size={18} />{m.from}</span> · {m.project} · {fmt(m.createdAt)}</p>
-          <p className="body">{m.text}</p>
-          <div className="stat"><span><Icon name="lane" size={13} /> asks for <strong>{m.governance?.capabilities.join(", ") || "nothing listed"}</strong></span><span>policy: {m.governance?.reasons.join(", ")}</span></div>
+          {m.permission ? <PermissionAsk m={m} me={me} onDone={() => { void reload(); }} /> : <p className="body">{m.text}</p>}
+          {!m.permission && <><div className="stat"><span><Icon name="lane" size={13} /> asks for <strong>{m.governance?.capabilities.join(", ") || "nothing listed"}</strong></span><span>policy: {m.governance?.reasons.join(", ")}</span></div>
           {m.governance?.rationale && <p className="muted small">Reading: {m.governance.rationale}{m.governance.confidence != null ? ` (confidence ${Math.round(m.governance.confidence * 100)}%)` : ""}</p>}
           <h3>Held for your agents</h3>
           {m.held.map((h) => (
@@ -62,7 +63,7 @@ function Approvals({ me, approvals, reload }: { me: Me; approvals: Approval[] | 
               <input placeholder="Reason to deny" value={reason[m.id + h.id] ?? ""} onChange={(e) => setReason({ ...reason, [m.id + h.id]: e.target.value })} aria-label="Reason" />
               <button className="btn danger" disabled={!reason[m.id + h.id]} onClick={act(() => api("POST", `/approvals/${m.id}/deny`, { recipient: h.id, reason: reason[m.id + h.id] }))}><Icon name="revoke" size={14} />Deny</button>
             </div>
-          ))}
+          ))}</>}
         </article>
       ))}
       {err && <p className="err">{err}</p>}

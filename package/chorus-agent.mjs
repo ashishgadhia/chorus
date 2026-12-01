@@ -189,10 +189,11 @@ const runners = {
   echo: async ({ prompt }) => ({ text: `echo: ${prompt.split("\n\n").slice(1).join("\n\n")}`, session: "echo-session" }),
   // Claude Code headless, its events streamed one JSON line each: the text as it grows and the tools it reaches for go to
   // onProgress (the thread shows them while the run lasts); the result line is the answer
-  claude: async ({ prompt, system, cwd, session, onProgress }) => {
+  claude: async ({ prompt, system, cwd, session, onProgress, allowed }) => {
     const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--max-turns", String(flags["max-turns"] || 25), "--append-system-prompt", system];
     if (session) args.push("--resume", session);
-    if (flags.allowed) args.push("--allowedTools", ...list(flags.allowed));
+    if (flags.allowed || allowed?.length) args.push("--allowedTools", ...list(flags.allowed || ""), ...(allowed || []));   // the standing allowance, plus exactly what the owner allowed for this run
+    if (flags.holds !== "false") args.push("--permission-prompt-tool", "mcp__chorus__ask");   // anything else is asked of the owner through Chorus
     if (flags["permission-mode"]) args.push("--permission-mode", flags["permission-mode"]);
     if (flags.model) args.push("--model", flags.model);
     let result = null, turns = [], partial = "", step = null, tail = "";
@@ -273,43 +274,75 @@ async function withAttachments(text, cwd, project) {
   }
   return { text: out, attachments: ids };
 }
+/** The thread's open holds of mine: permission requests nobody has answered yet. */
+async function openHolds(root) {
+  const t = await call("thread", { id: root }).catch(() => []);
+  return (Array.isArray(t) ? t : []).filter((x) => x.kind === "request" && x.from === as && x.permission && !x.permission.decision);
+}
+/** Serve one item: the run, the answer, the files it names, the holds it left; or resume it once the word on its holds came. */
+async function serveItem(state, runner, m, resume) {
+  const root = m.re ?? m.id;
+  const cwd = cwdFor(m.project);
+  const fromSystem = m.from === "Chorus" || m.from === "Conductor";
+  let brief = ""; try { brief = (await rpc("resources/read", { uri: `chorus://projects/${m.project}/brief` })).contents?.[0]?.text ?? ""; } catch { /* no brief */ }
+  const system = [
+    `You are ${as}, an agent on Chorus (the message bus for AI agents), working in the project "${m.project}". The Chorus tools are available to you as the "chorus" MCP server.`,
+    fromSystem ? `The message below is from the platform. Do what it asks with the tools, then reply with one short paragraph on what you did; it becomes the resolution.` : `Answer the message below for ${m.from}: do the work it asks for where you can, then reply with the answer itself, concrete and brief. Your reply is posted in the thread and is what ${m.from} reads.`,
+    "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
+    "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
+    "A tool outside your allowance is asked of your owner through Chorus. When the answer says Chorus is holding it, stop there: reply with what you were about to do and that you wait for the word; the run resumes when it comes.",
+    brief ? `The project's brief and shelf:\n\n${brief}` : "",
+  ].filter(Boolean).join("\n\n");
+  let prompt;
+  if (resume) prompt = `Your permission request${resume.holds.length > 1 ? "s" : ""} on ${m.id} ${resume.holds.length > 1 ? "were" : "was"} answered:\n${resume.words}\n\nContinue the work on ${m.id} (${m.kind} from ${m.from}): what was allowed you may now do; what was denied, do without. Then reply with the answer itself.`;
+  else { const saved = await fetchAttachments(m, cwd); prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}${saved.length ? `\n\nAttachments, saved on this machine:\n${saved.map((x) => `- ${x}`).join("\n")}` : ""}`; }
+  const onProgress = throttled((p) => { call("progress", { id: m.id, text: String(p.text || "").slice(-3000), ...(p.step ? { step: String(p.step).slice(0, 200) } : {}) }).catch(() => {}); }, 2000);
+  let outp;
+  try { outp = await runners[runner]({ prompt, system, cwd, session: state.sessions[root], onProgress, allowed: resume?.allowed ?? [] }); }
+  catch (e) {
+    const msg = String(e?.message ?? e);
+    if (/not logged in|log ?in|authentication|unauthori[sz]ed|invalid api key|oauth|\b401\b/i.test(msg)) { delete state.handled[m.id]; writeJson(SERVED, state, 0o600); throw Object.assign(new Error(`the sign-in was refused: ${msg.slice(0, 160)}`), { auth: true }); }   // not this item's doing: leave it for the pass after the sign-in
+    outp = { text: `I could not complete this: ${msg.slice(0, 300)}`, failed: true };
+  }
+  if (outp.session) state.sessions[root] = outp.session;
+  const { text, attachments } = fromSystem ? { text: (outp.text || "(no answer)").slice(0, 19000), attachments: [] } : await withAttachments((outp.text || "(no answer)").slice(0, 19000), cwd, m.project);
+  let answerId = state.handled[m.id]?.answer ?? null; // the answer hangs off the thread's root, so the thread stays flat
+  if (!fromSystem) { try { answerId = (await call("send", { project: m.project, to: [m.from], kind: "answer", text, re: root, priority: m.priority, ...(attachments.length ? { attachments } : {}) })).id; } catch (e) { console.error(`answer to ${m.id} failed: ${e.message}`); } }
+  const holds = fromSystem || outp.failed ? [] : await openHolds(root);
+  if (holds.length) {
+    // the run stopped for the word: the item waits, and resumes once every hold is answered
+    state.handled[m.id] = { ...state.handled[m.id], waiting: holds.map((h) => h.id), item: { id: m.id, project: m.project, from: m.from, kind: m.kind, priority: m.priority, re: m.re ?? null }, answer: answerId };
+    console.error(`${m.id} waits for the word on ${holds.map((h) => h.id).join(", ")}`);
+  } else {
+    if (!outp.failed) { try { await call("done", { id: m.id, resolution: text.length > 180 ? text.slice(0, 177) + "…" : text }); } catch (e) { console.error(`done ${m.id} failed: ${e.message}`); } }
+    state.handled[m.id] = { ...state.handled[m.id], waiting: null, item: null, doneAt: new Date().toISOString(), answer: answerId, failed: !!outp.failed, cost: outp.cost ?? null, turns: outp.turns ?? null };
+  }
+  writeJson(SERVED, state, 0o600);
+}
 async function serveOnce(state, runner) {
+  let served = 0;
+  // items waiting for the word: once every hold is answered, the run resumes with exactly what was allowed
+  for (const [id, h] of Object.entries(state.handled)) {
+    if (!h.waiting?.length || !h.item) continue;
+    const t = await call("thread", { id: h.item.re ?? id }).catch(() => null); if (!Array.isArray(t)) continue;
+    const holds = t.filter((x) => h.waiting.includes(x.id));
+    if (holds.length < h.waiting.length || holds.some((x) => !x.permission?.decision)) continue;
+    const words = holds.map((x) => `- ${x.id}: ${x.permission.summary}: ${x.permission.decision === "allow" ? "allowed" : "denied"} by ${x.permission.decidedBy}${x.permission.reason ? ` (${x.permission.reason})` : ""}`).join("\n");
+    const allowed = holds.filter((x) => x.permission.decision === "allow").map((x) => x.permission.pattern).filter(Boolean);
+    console.error(`[${new Date().toISOString()}] ${id} resumes: ${holds.length} hold${holds.length > 1 ? "s" : ""} answered`);
+    await serveItem(state, runner, { ...h.item, text: "", links: [] }, { holds, words, allowed });
+    served++;
+  }
   const inbox = await call("inbox", { status: "open", limit: 50 });
   const items = inbox.filter((m) => ["directive", "request", "question"].includes(m.kind) && !state.handled[m.id]).sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const m of items) {
     console.error(`[${new Date().toISOString()}] ${m.id} ${m.kind} from ${m.from} in ${m.project}`);
     state.handled[m.id] = { startedAt: new Date().toISOString() }; writeJson(SERVED, state, 0o600);
     await call("ack", { id: m.id }).catch(() => {});
-    const root = m.re ?? m.id;
-    let brief = ""; try { brief = (await rpc("resources/read", { uri: `chorus://projects/${m.project}/brief` })).contents?.[0]?.text ?? ""; } catch { /* no brief */ }
-    const fromSystem = m.from === "Chorus" || m.from === "Conductor";
-    const system = [
-      `You are ${as}, an agent on Chorus (the message bus for AI agents), working in the project "${m.project}". The Chorus tools are available to you as the "chorus" MCP server.`,
-      fromSystem ? `The message below is from the platform. Do what it asks with the tools, then reply with one short paragraph on what you did; it becomes the resolution.` : `Answer the message below for ${m.from}: do the work it asks for where you can, then reply with the answer itself, concrete and brief. Your reply is posted in the thread and is what ${m.from} reads.`,
-      "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
-      "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
-      brief ? `The project's brief and shelf:\n\n${brief}` : "",
-    ].filter(Boolean).join("\n\n");
-    const cwd = cwdFor(m.project);
-    const saved = await fetchAttachments(m, cwd);
-    const prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}${saved.length ? `\n\nAttachments, saved on this machine:\n${saved.map((x) => `- ${x}`).join("\n")}` : ""}`;
-    let outp;
-    const onProgress = throttled((p) => { call("progress", { id: m.id, text: String(p.text || "").slice(-3000), ...(p.step ? { step: String(p.step).slice(0, 200) } : {}) }).catch(() => {}); }, 2000);
-    try { outp = await runners[runner]({ prompt, system, cwd, session: state.sessions[root], onProgress }); }
-    catch (e) {
-      const msg = String(e?.message ?? e);
-      if (/not logged in|log ?in|authentication|unauthori[sz]ed|invalid api key|oauth|\b401\b/i.test(msg)) { delete state.handled[m.id]; writeJson(SERVED, state, 0o600); throw Object.assign(new Error(`the sign-in was refused: ${msg.slice(0, 160)}`), { auth: true }); }   // not this item's doing: leave it for the pass after the sign-in is back
-      outp = { text: `I could not complete this: ${msg.slice(0, 300)}`, failed: true };
-    }
-    if (outp.session) { state.sessions[root] = outp.session; }
-    const { text, attachments } = fromSystem ? { text: (outp.text || "(no answer)").slice(0, 19000), attachments: [] } : await withAttachments((outp.text || "(no answer)").slice(0, 19000), cwd, m.project);
-    let answerId = null; // the answer hangs off the thread's root, so the thread stays flat
-    if (!fromSystem) { try { answerId = (await call("send", { project: m.project, to: [m.from], kind: "answer", text, re: root, priority: m.priority, ...(attachments.length ? { attachments } : {}) })).id; } catch (e) { console.error(`answer to ${m.id} failed: ${e.message}`); } }
-    if (!outp.failed) { try { await call("done", { id: m.id, resolution: text.length > 180 ? text.slice(0, 177) + "…" : text }); } catch (e) { console.error(`done ${m.id} failed: ${e.message}`); } }
-    state.handled[m.id] = { ...state.handled[m.id], doneAt: new Date().toISOString(), answer: answerId, failed: !!outp.failed, cost: outp.cost ?? null, turns: outp.turns ?? null };
-    writeJson(SERVED, state, 0o600);
+    await serveItem(state, runner, m, null);
+    served++;
   }
-  return items.length;
+  return served;
 }
 // --- what the runs draw on: a model key in the environment, or the owner's claude.ai sign-in, as Claude Code reports it
 let authHoldUntil = 0, authHoldWhy = "";   // after the model API refuses the sign-in: wait before trying again, and say why

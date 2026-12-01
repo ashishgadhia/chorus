@@ -11,6 +11,7 @@ import { hostIcon, hostDetail } from "../host";
 import { TerminalPane } from "./Terminal";
 import { SignInCard, SignOutButton } from "./SignIn";
 import { Attachments, AttachChips, upload, ACCEPT, type AttachmentRef } from "../attachments";
+import { PermissionAsk } from "./Permission";
 
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -135,7 +136,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
                 {!mine && !system && <Avatar name={m.from} kind={m.fromKind} size={24} />}
                 <div className="bubble">
                   <div className="meta"><strong>{mine ? "You" : m.from}</strong> · {m.kind} · {fmt(m.createdAt)} · <span className="mono">{m.id}</span></div>
-                  <Body text={m.text} />
+                  {m.permission ? <PermissionAsk m={m} me={me} onDone={() => thread.reload()} /> : <Body text={m.text} />}
                   <Attachments list={m.attachments} />
                   {m.links.length > 0 && <p className="links">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer">{l}</a>)}</p>}
                 </div>

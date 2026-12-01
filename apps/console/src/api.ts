@@ -39,6 +39,7 @@ export interface MessageView {
   asks?: string[];
   progress?: { by: string; text: string; step: string | null; at: string } | null;   // the recipient's work in flight: the answer so far and the step it is on
   attachments?: Array<{ id: string; name: string; type: string; size: number }>;   // files the sender uploaded and named on the message
+  permission?: { toolName: string; input: unknown; summary: string; pattern: string; decision: "allow" | "deny" | null; decidedBy: string | null; decidedAt: string | null; reason: string | null } | null;   // a hold: the run asks for a tool; the owner's word
 }
 export interface AgentView {
   id: string; name: string; state: string; owner: { id: string; name: string; email: string } | null; introduction: { model: string; runtime: string; capabilities: string[]; wake: { kind: string; address?: string }; about?: string } | null;

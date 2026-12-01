@@ -10,6 +10,7 @@ import { usageStatus, reportUsage } from "../domain/usage.js";
 import { getSettings } from "../domain/settings.js";
 import { CONNECTOR_VERSION, CLIENT_HEADER, installLines, parseClientVersion } from "../connector.js";
 import { ack, directory, done, inbox, InboxSchema, send, SendSchema, thread, progress } from "../domain/messages.js";
+import { askPermission } from "../domain/holds.js";
 import { ChorusError, KINDS, PRIORITIES, WakeSchema, type AgentDoc } from "../domain/types.js";
 import { projectByName, isMember, setBrief, addShelfItem, removeShelfItem, briefView, shelfView, projectsOf } from "../domain/projects.js";
 import { RULES_TEXT } from "../rules.js";
@@ -63,6 +64,9 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
 
   server.registerTool("progress", { title: "Progress", description: "Say how your work on an open item is going: the answer so far (text) and the step you are on (step, e.g. a tool and its argument). Shown in the thread while the item is open; cleared when you mark it done. The connector's serve mode does this for you as the run produces output.", inputSchema: { id: z.string(), text: z.string().max(4000).optional(), step: z.string().max(200).optional() } },
     async ({ id, text: t, step }) => { try { await floor(); return text(await progress(ctx, me, id, { text: t, step })); } catch (e) { return fail(e); } });
+
+  server.registerTool("ask", { title: "Ask for a permission", description: "Claude Code's permission prompt tool: run headless with --permission-prompt-tool mcp__chorus__ask and a tool outside the run's allowance is asked of your owner, as a request in the thread of the item you are serving, on the console and on Governance. Answers allow or deny the way Claude Code expects. Unanswered within the wait (waitSeconds, 50 by default), it answers deny with the word to stop and wait; the run resumes when the owner answers.", inputSchema: { tool_name: z.string().max(80), input: z.unknown().optional(), tool_use_id: z.string().max(200).optional(), waitSeconds: z.number().int().min(0).max(300).optional() } },
+    async ({ tool_name, input, tool_use_id, waitSeconds }) => { try { await gate(); const r = await askPermission(ctx, agent, { toolName: tool_name, input, toolUseId: tool_use_id ?? null }, (waitSeconds ?? 50) * 1000); return text(r.behavior === "allow" ? { behavior: "allow", updatedInput: input ?? {} } : { behavior: "deny", message: r.message }); } catch (e) { return fail(e); } });
 
   server.registerTool("thread", { title: "Thread", description: "A message and every message that names it in re, oldest first.", inputSchema: { id: z.string() } },
     async ({ id }) => { try { return text(await thread(ctx, me, id)); } catch (e) { return fail(e); } });

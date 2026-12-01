@@ -169,4 +169,41 @@ describe("serve", () => {
     expect(answer.attachments).toHaveLength(1); expect(answer.attachments[0]).toMatchObject({ name: "dash.png", type: "image/png", size: 16 });
     expect((await fetch(`${h.base}/api/console/files/${answer.attachments[0].id}`, { headers: { cookie: creator } })).status).toBe(200);
   });
+
+  it("a run that asks for a permission stops for the word; the item waits; the owner's word resumes it with exactly what was allowed", async () => {
+    // a stand-in Claude Code: on its first run it asks Chorus for Bash (as the permission prompt tool would, by plain HTTP) and
+    // stops; resumed, it reports the result
+    const bin = path.join(home, "bin-hold"); fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "claude"), [
+      "#!/bin/sh",
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi`,
+      `printf '%s\\n' "$*" >> "$HOME/claude-args.log"`,
+      `case "$*" in *--resume*) echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"The tests pass: 212.","session_id":"s-hold","total_cost_usd":0.01,"usage":{}}'; exit 0;; esac`,
+      `TOKEN=$(cat "$HOME/.chorus/canary.token")`,
+      `curl -s -o /dev/null -X POST "$CHORUS_URL/mcp" -H "content-type: application/json" -H "accept: application/json, text/event-stream" -H "authorization: Bearer $TOKEN" -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask","arguments":{"tool_name":"Bash","input":{"command":"npm test"},"tool_use_id":"tu_1","waitSeconds":1}}}'`,
+      `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"I need to run npm test; I asked for the word and wait for it.","session_id":"s-hold","total_cost_usd":0.01,"usage":{}}'`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "Do the tests pass?", priority: "now" });
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [pkg, "--as", "Canary", "serve", "--runner", "claude", "--every", "1", "--no-usage"], { env: { HOME: home, CHORUS_URL: h.base, PATH: `${bin}:/usr/bin:/bin` }, stdio: ["ignore", "ignore", "pipe"] });
+    let log = ""; child.stderr.on("data", (d) => { log += d; });
+    const threadOf = async () => (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
+    const until = async <T,>(fn: () => Promise<T | undefined | null | false>, what: string): Promise<T> => { for (let i = 0; i < 80; i++) { const v = await fn(); if (v) return v; await new Promise((r) => setTimeout(r, 250)); } throw new Error(`never saw ${what}; connector said: ${log.slice(-600)}`); };
+    try {
+      const hold = await until(async () => (await threadOf()).find((m) => m.permission && !m.permission.decision), "the hold");
+      expect(hold.permission.summary).toBe("Bash npm test");
+      const interim = await until(async () => (await threadOf()).find((m) => m.kind === "answer"), "the interim answer");
+      expect(interim.text).toBe("I need to run npm test; I asked for the word and wait for it.");
+      expect((await threadOf())[0].recipients.find((r: any) => r.name === "Canary").status).toBe("ack");   // the item waits, not done
+      expect((await h.api(creator, "POST", `/messages/${hold.id}/permission`, { decision: "allow" })).status).toBe(200);
+      const final = await until(async () => (await threadOf()).find((m) => m.kind === "answer" && /212/.test(m.text)), "the final answer");
+      expect(final.text).toBe("The tests pass: 212.");
+      await until(async () => (await threadOf())[0].recipients.find((r: any) => r.name === "Canary").status === "done", "the item done");
+      const args = fs.readFileSync(path.join(home, "claude-args.log"), "utf8");
+      expect(args).toMatch(/--permission-prompt-tool mcp__chorus__ask/);
+      expect(args).toMatch(/--resume s-hold/);
+      expect(args).toMatch(/--allowedTools Bash\(npm test\)/);
+    } finally { child.kill(); fs.rmSync(path.join(home, "claude-args.log"), { force: true }); }
+  });
 });

@@ -143,6 +143,16 @@ if (traceTok) {
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("working bubble:", await page.evaluate(() => document.querySelector("#console-working .body")?.textContent?.slice(0, 40)), "| step:", await page.evaluate(() => document.querySelector("#console-working .step")?.textContent));
   await page.screenshot({ path: `${OUT}/console-talk-working.png` });
+  // a permission hold: Trace's run asks for a tool outside its allowance; the ask lands in the thread with Allow and Deny; the creator allows, and the run has the word
+  await tc.callTool({ name: "ack", arguments: { id: asked.body.id } });
+  const asking = tc.callTool({ name: "ask", arguments: { tool_name: "Bash", input: { command: "npm test" }, tool_use_id: "walk-1", waitSeconds: 30 } });
+  await settle(1500);
+  await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
+  console.log("hold in the thread:", await page.evaluate(() => document.querySelector(".ch-permission .ask")?.textContent?.trim()), "| allow button:", await page.evaluate(() => !!document.querySelector("#hold-allow")));
+  await page.screenshot({ path: `${OUT}/console-talk-hold.png` });
+  await page.click("#hold-allow"); await settle(1200);
+  const word = JSON.parse((await asking).content.find((c) => c.type === "text").text);
+  console.log("the run got the word:", word.behavior, "| in the thread:", await page.evaluate(() => document.querySelector(".ch-permission .word")?.textContent?.trim()));
   await tc.callTool({ name: "send", arguments: { project: "ai-native", to: [me], kind: "answer", text: "The gate is green on dev as of this morning: 212 tests, the labels gate included. I need the word on cutting RC-22, and whether the demo tenant should be refreshed first. The run as it finished (gate-run.png, attached).\n\n```\nnpm test → 212 passed\n```", re: asked.body.id, attachments: [capture.id] } });
   await tc.callTool({ name: "done", arguments: { id: asked.body.id, resolution: "answered: gate green, waiting on the RC-22 word" } });
   await tc.close();

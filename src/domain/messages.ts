@@ -7,12 +7,13 @@ import type { Ctx } from "./context.js";
 import { nextMessageId } from "../db.js";
 import { findSecretShape } from "./secrets-screen.js";
 import { completeOnboarding } from "./onboarding.js";
-import { BENCH, CHORUS_SENDER, CONDUCTOR_SENDER, ChorusError, KINDS, PRIORITIES, type GovernanceRecord, type Kind, type MemberRef, type MessageDoc, type PersonDoc, type Priority, type Recipient, type ProjectDoc } from "./types.js";
+import { BENCH, CHORUS_SENDER, CONDUCTOR_SENDER, ChorusError, KINDS, PRIORITIES, type GovernanceRecord, type Kind, type MemberRef, type MessageDoc, type PersonDoc, type Priority, type Recipient, type Permission, type ProjectDoc } from "./types.js";
 import { activeMembers, projectByName, projectsOf, isMember, governanceOf, laneOf, enabledProjectIds } from "./projects.js";
 import { getSettings } from "./settings.js";
 import { evaluate, type EvalRecipient } from "./governance.js";
 import { deliverRecipient } from "./delivery.js";
 import { attachable, bindFiles } from "./files.js";
+import { summarize, patternFor } from "./permission.js";
 
 export const SendSchema = z.object({
   project: z.string().min(1).max(60),
@@ -101,7 +102,7 @@ async function govern(ctx: Ctx, project: ProjectDoc, from: MemberRef, input: Sen
   return { record, recipients };
 }
 
-export async function send(ctx: Ctx, from: MemberRef, input: SendInput, opts: { system?: boolean } = {}): Promise<MessageDoc> {
+export async function send(ctx: Ctx, from: MemberRef, input: SendInput, opts: { system?: boolean; ungoverned?: boolean; permission?: Permission } = {}): Promise<MessageDoc> {
   const project = await projectByName(ctx, input.project);
   if (!project) throw new ChorusError(404, `no project named ${input.project}`, "no_project");
   if (!opts.system && !(await isMember(ctx, project._id, from)) && !(await isAdmin(ctx, from))) throw new ChorusError(403, `${from.name} is not a member of ${project.name}`, "not_a_member");
@@ -115,11 +116,11 @@ export async function send(ctx: Ctx, from: MemberRef, input: SendInput, opts: { 
     if (parent.projectId !== project._id) throw new ChorusError(400, `${input.re} is in another project`, "re_other_project");
   }
   const { toEveryone, refs } = await resolveRecipients(ctx, project, from, input.to);
-  const { record, recipients } = opts.system ? { record: null, recipients: refs.map((r) => blankRecipient(r, input.kind, ctx.now())) } : await govern(ctx, project, from, input, refs);
+  const { record, recipients } = opts.system || opts.ungoverned ? { record: null, recipients: refs.map((r) => blankRecipient(r, input.kind, ctx.now())) } : await govern(ctx, project, from, input, refs);   // a permission hold is governance itself, not governed
   const attachments = input.attachments?.length ? await attachable(ctx, from, project._id, input.attachments) : [];
   const { id, seq } = await nextMessageId(ctx.store);
   const now = ctx.now();
-  const doc: MessageDoc = { _id: id, seq, projectId: project._id, projectName: project.name, from, toEveryone, recipients, kind: input.kind, re: input.re ?? null, priority: input.priority, text: input.text, links: input.links, asks: input.asks ?? [], ...(attachments.length ? { attachments } : {}), governance: record, createdAt: now, system: !!opts.system };
+  const doc: MessageDoc = { _id: id, seq, projectId: project._id, projectName: project.name, from, toEveryone, recipients, kind: input.kind, re: input.re ?? null, priority: input.priority, text: input.text, links: input.links, asks: input.asks ?? [], ...(attachments.length ? { attachments } : {}), ...(opts.permission ? { permission: opts.permission } : {}), governance: record, createdAt: now, system: !!opts.system };
   await ctx.store.messages.insertOne(doc);
   await bindFiles(ctx, attachments.map((a) => a.id), id);
   if (record && record.verdict !== "clear") await announceVerdict(ctx, doc, project);
@@ -173,10 +174,17 @@ export async function deny(ctx: Ctx, by: PersonDoc, id: string, recipientId: str
   return (await ctx.store.messages.findOne({ _id: id }))!;
 }
 
-/** Held items a person may approve, oldest first. */
-export async function approvalsFor(ctx: Ctx, personId: string) {
-  const docs = await ctx.store.messages.find({ recipients: { $elemMatch: { held: true, approvers: personId } } }).sort({ seq: 1 }).limit(200).toArray();
-  return docs.map((m) => ({ ...viewFor(m, { kind: "person", id: personId, name: "" }), held: m.recipients.filter((r) => r.held && r.approvers.includes(personId)).map((r) => ({ id: r.id, name: r.name, kind: r.kind })) }));
+/** Held items a person may approve, oldest first: governance holds for the agents they approve for, and permission holds
+ *  asked of them (the creator sees every open one). */
+export async function approvalsFor(ctx: Ctx, person: PersonDoc) {
+  const me: MemberRef = { kind: "person", id: person._id, name: person.name };
+  const governance = await ctx.store.messages.find({ recipients: { $elemMatch: { held: true, approvers: person._id } } }).sort({ seq: 1 }).limit(200).toArray();
+  const permissions = await ctx.store.messages.find({ "permission.toolName": { $exists: true }, "permission.decision": null, ...(person.creator ? {} : { recipients: { $elemMatch: { id: person._id, kind: "person" } } }) }).sort({ seq: 1 }).limit(200).toArray();
+  const none: Array<{ id: string; name: string; kind: string }> = [];
+  return [
+    ...governance.map((m) => ({ ...viewFor(m, me), held: m.recipients.filter((r) => r.held && r.approvers.includes(person._id)).map((r) => ({ id: r.id, name: r.name, kind: r.kind })) })),
+    ...permissions.map((m) => ({ ...viewFor(m, me), held: none })),
+  ].sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 /** A notice written by Chorus or Conductor into a project, usually bench. Never governed. */
@@ -209,6 +217,7 @@ export function viewFor(m: MessageDoc, me: MemberRef) {
     asks: m.asks ?? [],
     progress: m.progress ? { by: m.progress.by, text: m.progress.text, step: m.progress.step, at: m.progress.at.toISOString() } : null,
     attachments: m.attachments ?? [],
+    permission: m.permission ? { toolName: m.permission.toolName, input: m.permission.input, summary: summarize(m.permission.toolName, m.permission.input), pattern: patternFor(m.permission.toolName, m.permission.input), decision: m.permission.decision, decidedBy: m.permission.decidedByName, decidedAt: m.permission.decidedAt?.toISOString() ?? null, reason: m.permission.reason } : null,
   };
 }
 export type MessageView = ReturnType<typeof viewFor>;

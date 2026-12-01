@@ -444,3 +444,14 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-attach-chips .chip .faint { font-size: 0.72rem; }
 .iconbtn.tiny { width: 20px; height: 20px; padding: 0; }
 .ch-console-input.dragging { outline: 2px dashed var(--spot); outline-offset: 4px; border-radius: var(--radius-sm); }
+
+/* a permission hold in a thread: the ask, the buttons, the word */
+.ch-permission { display: grid; gap: 0.4rem; }
+.ch-permission .ask { margin: 0; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.ch-permission .ask code { font-family: var(--font-mono); font-size: 0.85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.1rem 0.4rem; overflow-wrap: anywhere; }
+.ch-permission .word { margin: 0; font-size: 0.85rem; color: var(--muted); }
+.ch-permission.allow .word { color: var(--signal); }
+.ch-permission.deny .word { color: var(--danger); }
+.ch-permission .row-inline { flex-wrap: wrap; }
+.ch-permission input { font: inherit; font-size: 0.85rem; padding: 0.35rem 0.5rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); min-width: 0; flex: 1 1 10rem; }
+.ch-chat .turn .bubble .ch-permission { min-width: min(100%, 20rem); }

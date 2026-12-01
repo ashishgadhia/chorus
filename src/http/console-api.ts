@@ -7,6 +7,7 @@ import { requireAdmin, requireCreator } from "./auth.js";
 import { terminalsOnline, askDaemon } from "./terminal.js";
 import { rawFileBody, uploadMeta, sendFile } from "./files.js";
 import { putFile, getFile, dropFile } from "../domain/files.js";
+import { decidePermission } from "../domain/holds.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
@@ -81,6 +82,8 @@ export function consoleApi(ctx: Ctx): Router {
   r.delete("/files/:id", wrap(async (req, res) => { await dropFile(ctx, req.session!.me, req.params.id); res.json({ ok: true }); }));
   r.post("/messages/:id/ack", wrap(async (req, res) => { res.json(await ack(ctx, req.session!.me, req.params.id)); }));
   r.post("/messages/:id/done", wrap(async (req, res) => { res.json(await done(ctx, req.session!.me, req.params.id, body(z.object({ resolution: z.string().min(1).max(2000) }), req.body).resolution)); }));
+  // the word on a permission hold: the agent's owner (the request's recipient) or the creator, allow or deny with a reason
+  r.post("/messages/:id/permission", wrap(async (req, res) => { const { decision, reason } = body(z.object({ decision: z.enum(["allow", "deny"]), reason: z.string().max(1000).optional() }), req.body); res.json(viewFor(await decidePermission(ctx, req.session!.person, req.params.id, decision, reason?.trim() || null), req.session!.me)); }));
 
   r.get("/agents", wrap(async (_req, res) => { const online = terminalsOnline(); res.json((await rosterView(ctx)).map((a) => ({ ...a, terminal: online.has(a.id) }))); }));
   r.post("/agents", requireCreator, wrap(async (req, res) => {
@@ -188,7 +191,7 @@ export function consoleApi(ctx: Ctx): Router {
     const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, `no project ${req.params.name}`, "no_project");
     res.json(await updateGovernance(ctx, req.session!.me, p, body(GovernancePatchSchema, req.body)));
   }));
-  r.get("/approvals", wrap(async (req, res) => { res.json(await approvalsFor(ctx, req.session!.person._id)); }));
+  r.get("/approvals", wrap(async (req, res) => { res.json(await approvalsFor(ctx, req.session!.person)); }));
   r.post("/approvals/:id/approve", wrap(async (req, res) => { const { recipient } = body(z.object({ recipient: z.string() }), req.body); res.json(viewFor(await approve(ctx, req.session!.person, req.params.id, recipient), req.session!.me)); }));
   r.post("/approvals/:id/deny", wrap(async (req, res) => { const { recipient, reason } = body(z.object({ recipient: z.string(), reason: z.string().min(1).max(1000) }), req.body); res.json(viewFor(await deny(ctx, req.session!.person, req.params.id, recipient, reason), req.session!.me)); }));
   r.get("/verdicts", wrap(async (req, res) => {

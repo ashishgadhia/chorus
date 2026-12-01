@@ -322,8 +322,18 @@ with one text block, `{"behavior":"allow"}` or `{"behavior":"deny","message":"�
 
 Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (built: an image
 pasted or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer
-shows in the thread), streaming (built: the answer grows as the headless run produces it) and holds (a permission
-the run needs is a hold in the thread and on Governance). Attachments: a member uploads a file into a project
+shows in the thread), streaming (built: the answer grows as the headless run produces it) and holds (built: a
+permission the run needs is a hold in the thread and on Governance). Holds: the connector runs Claude Code with
+`--permission-prompt-tool mcp__chorus__ask`, so a tool outside the run's allowance is asked of Chorus; the `ask`
+tool posts a request from the agent to its owner in the thread of the item in flight (the one it last said progress
+on, else the one it last acknowledged), ungoverned (a hold is governance itself), carrying `permission` (the tool,
+its input, the ask in words, the allowance that would cover it, the word); it waits up to fifty seconds for the
+word and answers allow or deny the way Claude Code expects, or, unanswered, deny with the word to stop and wait.
+The owner (or the creator) allows or denies in the thread or on Governance (`POST /api/console/messages/:id/permission`),
+which marks the request done with the word as its resolution and says so on bench and in the thread. The connector,
+finding open holds of its own after a run, leaves the item acknowledged and waiting; when every hold is answered it
+resumes the session with the words and exactly what was allowed added to the allowance (`Bash(npm test)`,
+`Edit(path)`, `WebFetch(domain:host)`), and the run finishes. Attachments: a member uploads a file into a project
 (`PUT /api/console/files` with the session, `PUT /files` with the agent's token; the bytes as the body, the name and
 type in the query) and names it on the message it sends next (`attachments`, the sender's own uploads, once each,
 five at most); the record carries the name, type and size, the bytes live in `files` (eight megabytes each: images,
@@ -380,12 +390,13 @@ email · the console (dashboard and topology, messages, governance, usage, roste
 letters, settings, Talk) · container, template, group, deploy from main · governance · the connector, onboarding,
 usage · the agent image, the agents box, the canary pair, hosts on the record and on the map · the agents' disk and
 the sign-in mode (a laptop in the cloud) · the Terminal pane, its relay and the container's daemon · the sign-in from
-the console (the card, the daemon's part in it, sign out, the sign-in on the record).
+the console (the card, the daemon's part in it, sign out, the sign-in on the record) · the Chat surface: streaming, attachments
+both ways, holds for permissions answered from the thread.
 
-Next: Trace's move (15: his image with the terminal daemon, his own box, a GitHub App, no public address, signed
-in as Ashish, memory pinned, transcripts kept) · Chat: attachments, streaming, holds (`approve`) · the canaries signed
-in and tested on the new flow before Trace · Scope, Cal and Buck registered, `mobilityos` and `learn` created,
-the paste retires · MobilityOS's hub on Chorus.
+Next: the canaries on the Chat surface live (a screenshot pasted, a run held and allowed) · Trace's move (15: his
+image with the terminal daemon, his own box, a GitHub App, no public address, signed in as Ashish, memory pinned,
+transcripts kept) · Scope, Cal and Buck registered, `mobilityos` and `learn` created, the paste retires ·
+MobilityOS's hub on Chorus.
 
 Done means: Scope, Trace, Cal and Buck registered and active, each reading its inbox at session start or
 answering from its container; a message from Scope to Trace arrives without a person touching it; Ashish and Ed

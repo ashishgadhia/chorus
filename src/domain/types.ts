@@ -173,7 +173,10 @@ export interface MessageDoc {
   system: boolean;              // written by Chorus or Conductor, not by a member
   progress?: Progress | null;   // a recipient's work in flight: the answer as it grows and the step it is on; cleared when the item is done
   attachments?: AttachmentRef[]; // files the sender uploaded and named on this message; the bytes are in the files collection
+  permission?: Permission | null; // a request that holds a permission a run asked for, and the word on it
 }
+/** A permission a run asked for, on the request that holds it: the tool and its input, and the word on it. */
+export interface Permission { toolName: string; input: unknown; toolUseId: string | null; decision: "allow" | "deny" | null; decidedBy: string | null; decidedByName: string | null; decidedAt: Date | null; reason: string | null }
 /** A file on a message: what the record carries; the bytes live in the files collection. */
 export interface AttachmentRef { id: string; name: string; type: string; size: number }
 /** A file a member uploaded into a project: bound to the message that names it, dropped by the sweep if none does within a day. */
