@@ -416,3 +416,15 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-terminal-box .xterm { height: 100%; }
 .pill.note { max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill.note.spot { background: var(--spot-soft); color: var(--spot); border-color: transparent; }
+
+/* the sign-in card on the agent console: a container with no credential signs in to claude.ai as its owner, from here */
+.ch-agent-signin { display: grid; gap: 0.6rem; border: 1px solid var(--spot); box-shadow: 0 0 0 3px var(--spot-soft); border-radius: var(--radius); padding: 0.9rem 1rem; background: var(--surface); }
+.ch-agent-signin h3 { margin: 0; font-size: 1rem; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.ch-agent-signin h3 .glyph { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: var(--spot-soft); color: var(--spot); }
+.ch-agent-signin p { margin: 0; }
+.ch-agent-signin .steps { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.6rem; }
+.ch-agent-signin .steps li { line-height: 1.5; }
+.ch-agent-signin .steps li::marker { color: var(--spot); font-weight: 700; }
+.ch-agent-signin .row-inline { flex-wrap: wrap; margin-top: 0.3rem; }
+.ch-agent-signin input { font: inherit; font-family: var(--font-mono); font-size: 0.85rem; padding: 0.45rem 0.6rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--raised); color: var(--fg); flex: 1 1 16rem; min-width: 0; }
+.ch-agent-signin .dots { display: inline-flex; gap: 3px; vertical-align: middle; }

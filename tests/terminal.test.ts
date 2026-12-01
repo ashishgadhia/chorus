@@ -14,7 +14,8 @@ const next = (ws: WebSocket, pred: (m: any) => boolean, ms = 5000) => new Promis
 });
 const opened = (ws: WebSocket) => new Promise<void>((resolve, reject) => { ws.once("open", () => resolve()); ws.once("unexpected-response", (_r, res) => reject(new Error(`http ${res.statusCode}`))); ws.once("error", reject); });
 const refused = (ws: WebSocket) => new Promise<number>((resolve) => { ws.once("unexpected-response", (_r, res) => resolve(res.statusCode ?? 0)); ws.once("error", () => resolve(0)); ws.once("open", () => resolve(200)); });
-/** A stand-in for the container's daemon: answers open with a banner and echoes keystrokes back in upper case. */
+/** A stand-in for the container's daemon: answers open with a banner and echoes keystrokes back in upper case; and plays
+ *  Claude Code's part in the sign-in: names a page, accepts one code and refuses any other, signs out. */
 function fakeDaemon(tok: string) {
   const ws = new WebSocket(`${wsBase()}/terminal/agent`, { headers: { authorization: `Bearer ${tok}` } });
   ws.on("message", (raw) => {
@@ -22,6 +23,13 @@ function fakeDaemon(tok: string) {
     if (m.t === "open") ws.send(JSON.stringify({ t: "out", s: m.s, d: `banner ${m.cols}x${m.rows}\r\n` }));
     else if (m.t === "data") ws.send(JSON.stringify({ t: "out", s: m.s, d: String(m.d).toUpperCase() }));
     else if (m.t === "close") ws.send(JSON.stringify({ t: "exit", s: m.s, code: 0 }));
+    else if (m.t === "signin") {
+      const answer = (x: object) => ws.send(JSON.stringify({ t: "signin", id: m.id, ...x }));
+      if (m.op === "start") answer({ state: "url", url: "https://claude.ai/oauth/authorize?stand-in" });
+      else if (m.op === "code") answer(m.code === "good#state" ? { state: "done", auth: { ok: true, method: "claude.ai", expiresAt: "2026-12-06T18:00:00.000Z" } } : { state: "error", text: `the code was not accepted (${m.code})` });
+      else if (m.op === "logout") answer({ state: "done", auth: { ok: false, method: "none", expiresAt: null } });
+      else if (m.op === "cancel") answer({ state: "cancelled" });
+    }
   });
   return ws;
 }
@@ -73,5 +81,29 @@ describe("the terminal relay", () => {
     viewer.close(); daemon.close();
     await new Promise((r) => setTimeout(r, 150));
     expect((await h.api(creator, "GET", "/agents")).body.find((a: any) => a.id === agentId).terminal).toBe(false);
+  });
+
+  it("signs the container in from the console: the owner starts it, pastes the code (or the page's address), the record and bench say so; and signs it out", async () => {
+    expect((await h.api(admin2, "POST", `/agents/${agentId}/signin`)).status).toBe(403);
+    expect((await h.api(creator, "POST", `/agents/${agentId}/signin`)).status).toBe(409);   // no daemon connected
+    const daemon = fakeDaemon(token); await opened(daemon);
+    const started = await h.api(creator, "POST", `/agents/${agentId}/signin`);
+    expect(started.status).toBe(200); expect(started.body.url).toBe("https://claude.ai/oauth/authorize?stand-in");
+    const bad = await h.api(creator, "POST", `/agents/${agentId}/signin/code`, { code: "nope" });
+    expect(bad.status).toBe(502); expect(bad.body.message).toMatch(/not accepted \(nope\)/);
+    const good = await h.api(creator, "POST", `/agents/${agentId}/signin/code`, { code: "http://localhost:54545/callback?code=good&state=state" });
+    expect(good.status).toBe(200); expect(good.body.auth).toEqual({ ok: true, method: "claude.ai", expiresAt: "2026-12-06T18:00:00.000Z" });
+    let row = (await h.api(creator, "GET", "/agents")).body.find((a: any) => a.id === agentId);
+    expect(row.auth.ok).toBe(true); expect(row.auth.method).toBe("claude.ai"); expect(row.note.text).toBe("signed in (claude.ai), expires 2026-12-06");
+    const out = await h.api(creator, "POST", `/agents/${agentId}/signout`);
+    expect(out.status).toBe(200); expect(out.body.auth.ok).toBe(false);
+    row = (await h.api(creator, "GET", "/agents")).body.find((a: any) => a.id === agentId);
+    expect(row.auth).toMatchObject({ ok: false, method: "none", expiresAt: null }); expect(row.note.text).toBe("waiting for sign-in: open the agent on the console");
+    const notes = (await bench()).filter((m) => m.from === "Chorus").map((m) => m.text);
+    expect(notes.some((t) => /signed Canary in to claude\.ai until 2026-12-06\./.test(t))).toBe(true);
+    expect(notes.some((t) => /signed Canary out of claude\.ai\./.test(t))).toBe(true);
+    expect((await h.api(creator, "POST", `/agents/${agentId}/signin/cancel`)).status).toBe(200);
+    daemon.close();
+    await new Promise((r) => setTimeout(r, 150));
   });
 });

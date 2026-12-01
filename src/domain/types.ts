@@ -41,12 +41,17 @@ export interface AgentDoc {
   registeredAt: Date | null;
   client?: ClientInfo | null;     // the connector version the agent declared, and how
   note?: { text: string; at: Date } | null;   // the connector's last word on its own state, from a heartbeat: waiting for sign-in, signed in until, …
+  auth?: AuthInfo | null;         // the sign-in its runs draw on, as the connector last reported it or as the console set it
   connectorNoticedDay?: string | null;
   usageNudgedDay?: string | null;
   stateHistory: Array<{ state: AgentState; at: Date; by: string; note?: string }>;
 }
 
 export interface ClientInfo { version: number; runtime?: string; via: "heartbeat" | "introduce" | "header"; seenAt: Date; host?: HostInfo | null }
+/** The sign-in an agent's runs draw on: ok or waiting, how (claude.ai, a claude.ai token, an api key, none), its end date if it has one, and when this was last said. */
+export interface AuthInfo { ok: boolean; method: string; expiresAt: Date | null; at: Date }
+/** What a connector says about its sign-in in a heartbeat, and what the console's sign-in learns from Claude Code. */
+export interface AuthReport { ok: boolean; method: string; expiresAt?: string | null }
 /** Where an agent runs, declared by its connector: a laptop or a container, on which machine or box. */
 export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }
 

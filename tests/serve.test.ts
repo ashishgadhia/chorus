@@ -72,6 +72,7 @@ describe("serve", () => {
       expect(r.auth).toBe("signed in (claude.ai token)");
       const roster = (await h.api(creator, "GET", "/agents")).body.find((a: any) => a.name === "Canary");
       expect(roster.note.text).toBe("signed in (claude.ai token)");
+      expect(roster.auth).toMatchObject({ ok: true, method: "claude.ai token", expiresAt: null });
     } finally { extraEnv = {}; }
   });
 });

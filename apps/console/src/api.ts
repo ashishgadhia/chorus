@@ -43,6 +43,7 @@ export interface AgentView {
   lastSeen: string | null; quiet: boolean; open: number; registeredAt: string | null; createdAt: string; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }>; invite: { expiresAt: string } | null; stateHistory: Array<{ state: string; at: string; by: string; note?: string }>;
   client?: { version: number; runtime: string | null; via: string; seenAt: string; host?: HostInfo | null } | null;
   note?: { text: string; at: string } | null;   // the connector's last word on its own state (waiting for sign-in, signed in until, …)
+  auth?: { ok: boolean; method: string; expiresAt: string | null; at: string } | null;   // the sign-in its runs draw on: ok or waiting, how (claude.ai | claude.ai token | api key | none | held), its end date
   terminal?: boolean;                            // its container's terminal daemon is connected
 }
 /** Where an agent runs, declared by its connector: a laptop names itself; a container is named by the box that started it. */

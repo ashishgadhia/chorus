@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { Ctx } from "./context.js";
 import { newId, newToken, sha256, nameKey } from "./context.js";
-import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo, type HostInfo } from "./types.js";
+import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo, type HostInfo, type AuthInfo, type AuthReport } from "./types.js";
 import { projectByName, addMember, releaseOpenItems, projectsOf, governanceOf, laneOf } from "./projects.js";
 import { policyForLane } from "./governance.js";
 import { systemNotice, directory } from "./messages.js";
@@ -226,13 +226,28 @@ export async function declareClient(ctx: Ctx, agent: AgentDoc, client: { version
   return info;
 }
 
-export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string): Promise<{ open: Array<{ project: string; open: number }> }> {
-  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { lastSeen: ctx.now(), ...(note ? { note: { text: note.slice(0, 200), at: ctx.now() } } : {}) } });
+/** What the note says while the container waits for its owner's sign-in; the connector writes the same words. */
+export const WAITING_NOTE = "waiting for sign-in: open the agent on the console";
+const authInfo = (ctx: Ctx, a: AuthReport): AuthInfo => ({ ok: a.ok, method: a.method.slice(0, 40), expiresAt: a.expiresAt && !Number.isNaN(Date.parse(a.expiresAt)) ? new Date(a.expiresAt) : null, at: ctx.now() });
+const authNote = (a: AuthInfo) => a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${a.expiresAt.toISOString().slice(0, 10)}` : ""}` : WAITING_NOTE;
+
+export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string, auth?: AuthReport): Promise<{ open: Array<{ project: string; open: number }> }> {
+  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { lastSeen: ctx.now(), ...(note ? { note: { text: note.slice(0, 200), at: ctx.now() } } : {}), ...(auth ? { auth: authInfo(ctx, auth) } : {}) } });
   if (note) ctx.log.info({ agent: agent.name, note }, "heartbeat");
   const projects = await projectsOf(ctx, ref(agent));
   const open = [];
   for (const p of projects) open.push({ project: p.name, open: await ctx.store.messages.countDocuments({ projectId: p._id, recipients: { $elemMatch: { id: agent._id, kind: "agent", ackedAt: null } } }) });
   return { open };
+}
+
+/** The agent's container was signed in to claude.ai, or out of it, from its console by its owner or the creator: the record
+ *  carries the sign-in and the note the connector would write, and bench says who did it. The credential itself never
+ *  passes through Chorus; the container holds it. */
+export async function signedIn(ctx: Ctx, by: MemberRef, agent: AgentDoc, report: AuthReport): Promise<AuthInfo> {
+  const auth = authInfo(ctx, report);
+  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { auth, note: { text: authNote(auth), at: ctx.now() } } });
+  await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], auth.ok ? `${by.name} signed ${agent.name} in to claude.ai${auth.expiresAt ? ` until ${auth.expiresAt.toISOString().slice(0, 10)}` : ""}.` : `${by.name} signed ${agent.name} out of claude.ai.`);
+  return auth;
 }
 
 export async function introduce(ctx: Ctx, agent: AgentDoc, patch: Partial<Introduction>): Promise<Introduction> {
@@ -339,6 +354,7 @@ export async function rosterView(ctx: Ctx) {
     out.push({ id: a._id, name: a.name, state: a.state, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, introduction: a.introduction, lastSeen: a.lastSeen?.toISOString() ?? null, quiet, open, registeredAt: a.registeredAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(),
       client: a.client ? { version: a.client.version, runtime: a.client.runtime ?? null, via: a.client.via, seenAt: a.client.seenAt.toISOString(), host: effectiveHost(a.client) } : null,
       note: a.note ? { text: a.note.text, at: a.note.at.toISOString() } : null,
+      auth: a.auth ? { ok: a.auth.ok, method: a.auth.method, expiresAt: a.auth.expiresAt?.toISOString() ?? null, at: a.auth.at.toISOString() } : null,
       projects: projects.map((p) => ({ id: p._id, name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "", onboarding: onboardingState(ms.find((m) => m.projectId === p._id)) })),
       invite: pendingInvite ? { expiresAt: pendingInvite.expiresAt.toISOString() } : null, stateHistory: a.stateHistory.map((h) => ({ ...h, at: h.at.toISOString() })) });
   }

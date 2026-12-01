@@ -9,6 +9,7 @@ import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
 import { hostIcon, hostDetail } from "../host";
 import { TerminalPane } from "./Terminal";
+import { SignInCard, SignOutButton } from "./SignIn";
 
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -29,6 +30,8 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
   const [fresh, setFresh] = useState(false); // "New conversation": the next send starts a new thread
   const [mode, setMode] = useState<"chat" | "terminal">("chat");   // Chat is the record; Terminal is the raw terminal of the container, for its owner and the creator
   const mayTerminal = !!agent && (me.creator || agent.owner?.id === me.id);
+  const signedOut = !!agent?.auth && !agent.auth.ok && agent.auth.method === "none";   // its container has no credential: the sign-in comes first, from here
+  const signedInHere = !!agent?.auth?.ok && agent.auth.method === "claude.ai";          // a sign-in made from the console or the terminal, which can be ended from here
   const [speak, setSpeak] = useState<boolean>(() => { try { return localStorage.getItem("chorus-speak") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("chorus-speak", speak ? "1" : "0"); } catch { /* fine */ } }, [speak]);
 
@@ -90,6 +93,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
         <div className="ch-drawer-head">
           <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}{agent?.client?.host && <span className="pill host" title={hostDetail(agent.client.host)}><Icon name={hostIcon(agent.client.host)} size={11} />{agent.client.host.kind}</span>}{agent?.note && <span className={`pill note ${/waiting/i.test(agent.note.text) ? "spot" : ""}`} title={`as of ${fmt(agent.note.at)}`}>{agent.note.text}</span>}<Help k="console" /></h2>
           <span className="row-inline">
+            {agent && mayTerminal && signedInHere && agent.terminal && <SignOutButton agent={agent} onChanged={() => roster.reload()} />}
             <button className={`iconbtn ${speak ? "on" : ""}`} onClick={() => setSpeak(!speak)} title={speak ? "Stop reading answers aloud" : "Read answers aloud"} aria-pressed={speak}><Icon name="speaker" size={16} /></button>
             <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
           </span>
@@ -123,13 +127,13 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
           {waiting && <div className="turn theirs working"><Avatar name={name} kind="agent" size={24} /><div className="bubble"><span className="dots"><i /><i /><i /></span> {name} is working on it</div></div>}
           <div ref={endRef} />
         </div>
-        <div className="ch-console-input">
+        {agent && mayTerminal && signedOut ? <SignInCard agent={agent} onChanged={() => roster.reload()} /> : <div className="ch-console-input">
           <textarea id="console-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "question" ? `Ask ${name}… (Enter sends, Shift+Enter for a new line)` : `Tell ${name} what to do… (Enter sends)`} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
           <div className="row-inline">
             {speechAvailable() && <button className={`iconbtn ${listening ? "listening" : ""}`} onClick={toggleMic} title={listening ? "Stop listening" : "Dictate"} aria-pressed={listening}><Icon name="mic" size={16} /></button>}
             <button className="btn" onClick={send} disabled={!text.trim() || !project || sending}><Icon name="send" size={14} />{kind === "question" ? "Ask" : "Direct"}</button>
           </div>
-        </div>
+        </div>}
         </>}
         {mode === "terminal" && agent && <TerminalPane agentId={agent.id} agentName={name} />}
         {err && <p className="err">{err}</p>}

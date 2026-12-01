@@ -252,7 +252,8 @@ function authStatus() {
   try { const j = JSON.parse(text); return { ok: !!j.loggedIn, method: j.authMethod || "unknown", expiresAt: j.loginExpiresAt || null }; }
   catch { return { ok: true, method: "unknown", expiresAt: null }; }
 }
-const authNote = (a) => a.why ? a.why : a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the Terminal on the console and run /login";
+const authNote = (a) => a.why ? a.why : a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the agent on the console";
+const authReport = (a) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt || null });   // what the heartbeat carries, so the console knows whether to offer the sign-in
 if (command === "serve") {
   const runner = flags.runner || "claude"; if (!runners[runner]) die(`no runner named ${runner}`);
   const every = Math.max(5, Number(flags.every || 20)) * 1000, once = flags.once === "true";
@@ -263,7 +264,7 @@ if (command === "serve") {
     try {
       if (!auth.ok || Date.now() - authAt > 10 * 60000) { auth = authStatus(); authAt = Date.now(); }   // a sign-in has an end date: carry it while it lasts, wait when it has run out
       const note = authNote(auth);
-      if (note !== noted || Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo, note }); lastHeartbeat = Date.now(); if (note !== noted) console.error(`${as}: ${note}`); noted = note; }
+      if (note !== noted || Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo, note, auth: authReport(auth) }); lastHeartbeat = Date.now(); if (note !== noted) console.error(`${as}: ${note}`); noted = note; }
       if (auth.ok) {
         const today = nyDay(new Date());
         if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
@@ -274,7 +275,7 @@ if (command === "serve") {
       if (e?.auth) { authHoldUntil = Date.now() + 10 * 60000; authHoldWhy = `the model API refused the sign-in; trying again in 10 min (check the sign-in, or the token secret)`; auth = authStatus(); }
     }
     if (once) break;
-    await sleep(auth.ok ? every : Math.max(every, 30000));
+    await sleep(auth.ok ? every : Math.max(every, 15000));   // waiting for the sign-in: look again soon, so the first answer follows it closely
   }
   out({ served, handled: Object.keys(state.handled).length, sessions: Object.keys(state.sessions).length, auth: authNote(auth) });
   process.exit(0);

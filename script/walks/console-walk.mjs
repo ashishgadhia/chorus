@@ -141,13 +141,39 @@ if (traceTok) {
   await page.screenshot({ path: `${OUT}/console-talk.png` });
   // the Terminal pane: a stand-in for Trace's container daemon connects as the agent; the creator opens the pane
   const daemon = new WebSocket(`${BASE.replace(/^http/, "ws")}/terminal/agent`, { headers: { authorization: `Bearer ${traceTok}` } });
-  daemon.on("message", (raw) => { const m = JSON.parse(raw.toString()); if (m.t === "open") daemon.send(JSON.stringify({ t: "out", s: m.s, d: `\x1b[2mtmux: claude · agent-trace · ${m.cols}x${m.rows}\x1b[0m\r\n\r\n\x1b[38;5;214m ▐▛███▜▌\x1b[0m   Claude Code\r\n\x1b[38;5;214m▝▜█████▛▘\x1b[0m  Trace · /home/node/work/ai-native\r\n\x1b[38;5;214m  ▘▘ ▝▝\x1b[0m\r\n\r\n\x1b[2m> /resume m-000312 · the RC gate thread\x1b[0m\r\n\r\n\x1b[1m›\x1b[0m ` })); else if (m.t === "data") daemon.send(JSON.stringify({ t: "out", s: m.s, d: String(m.d) })); });
+  daemon.on("message", (raw) => {
+    const m = JSON.parse(raw.toString());
+    if (m.t === "open") daemon.send(JSON.stringify({ t: "out", s: m.s, d: `\x1b[2mtmux: claude · agent-trace · ${m.cols}x${m.rows}\x1b[0m\r\n\r\n\x1b[38;5;214m ▐▛███▜▌\x1b[0m   Claude Code\r\n\x1b[38;5;214m▝▜█████▛▘\x1b[0m  Trace · /home/node/work/ai-native\r\n\x1b[38;5;214m  ▘▘ ▝▝\x1b[0m\r\n\r\n\x1b[2m> /resume m-000312 · the RC gate thread\x1b[0m\r\n\r\n\x1b[1m›\x1b[0m ` }));
+    else if (m.t === "data") daemon.send(JSON.stringify({ t: "out", s: m.s, d: String(m.d) }));
+    else if (m.t === "signin") {   // the stand-in plays Claude Code's part in the sign-in: a page to open, one code it accepts
+      const answer = (x) => daemon.send(JSON.stringify({ t: "signin", id: m.id, ...x }));
+      if (m.op === "start") answer({ state: "url", url: "https://claude.ai/oauth/authorize?walk" });
+      else if (m.op === "code") answer(m.code === "walk-code#walk-state" ? { state: "done", auth: { ok: true, method: "claude.ai", expiresAt: new Date(Date.now() + 5 * 86400000).toISOString() } } : { state: "error", text: "the code was not accepted" });
+      else if (m.op === "logout") answer({ state: "done", auth: { ok: false, method: "none", expiresAt: null } });
+      else answer({ state: "cancelled" });
+    }
+  });
   await new Promise((r) => daemon.once("open", r));
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(800);
   await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Terminal"))?.click(); }); await settle(1500);
   await page.keyboard.type("git status"); await settle(400);
   console.log("terminal status:", await page.evaluate(() => document.querySelector(".ch-terminal-status")?.textContent?.trim()), "| xterm rows:", await page.evaluate(() => document.querySelectorAll(".xterm-rows > div").length));
   await page.screenshot({ path: `${OUT}/console-terminal.png` });
+  // the sign-in card: Trace's container says it waits for a sign-in (its heartbeat); the creator signs it in from the console, the stand-in daemon playing Claude Code
+  const tc3 = new C2({ name: "walk-trace-3", version: "0" });
+  await tc3.connect(new T2(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
+  await tc3.callTool({ name: "heartbeat", arguments: { note: "waiting for sign-in: open the agent on the console", auth: { ok: false, method: "none", expiresAt: null } } });
+  await tc3.close();
+  await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" });   // a real route change: the same hash twice is a same-document navigation
+  await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(800);
+  console.log("sign-in card:", await page.evaluate(() => document.querySelector("#agent-signin h3")?.textContent?.trim()), "| input hidden:", await page.evaluate(() => !document.querySelector("#console-text")), "| pill:", await page.evaluate(() => document.querySelector(".pill.note")?.textContent?.trim()), "| page:", await page.evaluate(() => `${location.hash} ${document.readyState} signin-page=${!!document.querySelector(".ch-signin")}`));
+  await page.screenshot({ path: `${OUT}/console-agent-signin.png` });   // (console-signin.png is the console's own sign-in page, captured at the end)
+  await page.click("#agent-signin .btn"); await settle(1200);
+  console.log("sign-in step:", await page.evaluate(() => document.querySelector("#agent-signin")?.getAttribute("data-step")), "| page link:", await page.evaluate(() => document.querySelector("#agent-signin a")?.getAttribute("href")));
+  await page.screenshot({ path: `${OUT}/console-agent-signin-code.png` });
+  await page.type("#signin-code", "walk-code#walk-state"); await page.keyboard.press("Enter"); await settle(1500);
+  console.log("signed in:", await page.evaluate(() => `card gone=${!document.querySelector("#agent-signin")}`), "| note:", await page.evaluate(() => document.querySelector(".pill.note")?.textContent?.trim()), "| sign out offered:", await page.evaluate(() => !!document.querySelector("#agent-signout")));
+  await page.screenshot({ path: `${OUT}/console-agent-signin-done.png` });
   daemon.close();
 }
 await page.goto(`${BASE}/console#projects`, { waitUntil: "networkidle0" }); await settle();

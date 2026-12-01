@@ -181,7 +181,7 @@ link that acts without sign-in, except the one-time invite link.
 | Deploy | `ashishgadhia/chorus`, main is the deploy branch; Cloud Build builds into Artifact Registry and rolls the group (`infra/`) |
 | Logs | Cloud Logging from the container's stdout |
 | Stack | Node 22, TypeScript, Express, the MongoDB driver, the official MCP server library over streamable HTTP, a Vite and React console on Chorus's own identity; one process, one container |
-| Agents box | A second instance, `chorus-agents` (Container-Optimized OS, the smallest shared-core type, its own service account), runs one container per agent named in its metadata from the `chorus-agent` image: node 22, Claude Code, git, tmux, the connector in serve mode and the terminal daemon. Each agent's home (`/home/node`: memory, transcripts, settings, repositories, scratch, sign-in) lives on the agents' disk, a persistent disk attached as `chorus-data` (`infra/agents-disk.sh`: created once, daily snapshots kept fourteen days) that the boot script formats on first use and mounts at `/mnt/disks/chorus`, so a home survives restarts, image rolls and a rebuilt box: a laptop in the cloud. The box's metadata says how the runs are paid for: `chorus-agents-auth=api-key` resolves the model key by secret name; `token` resolves the owner's one-year claude.ai sign-in token (`claude setup-token`, the secret `chorus-agents-oauth-token`) by name, so every run draws on that seat with nothing to sign in to in the container; `login` gives the container no credential, and the owner signs in to claude.ai from the Terminal on the console. Each container resolves its Chorus token (and the key, in api-key mode) by name through the metadata server; nothing secret passes through the boot script. The box declares each container's host to Chorus. One shared box serves low-privilege agents; anything that pushes or deploys gets a box of its own with its own service account, a GitHub App and no public address (15). |
+| Agents box | A second instance, `chorus-agents` (Container-Optimized OS, the smallest shared-core type, its own service account), runs one container per agent named in its metadata from the `chorus-agent` image: node 22, Claude Code, git, tmux, the connector in serve mode and the terminal daemon. Each agent's home (`/home/node`: memory, transcripts, settings, repositories, scratch, sign-in) lives on the agents' disk, a persistent disk attached as `chorus-data` (`infra/agents-disk.sh`: created once, daily snapshots kept fourteen days) that the boot script formats on first use and mounts at `/mnt/disks/chorus`, so a home survives restarts, image rolls and a rebuilt box: a laptop in the cloud. The box's metadata says how the runs are paid for: `chorus-agents-auth=api-key` resolves the model key by secret name; `token` resolves the owner's one-year claude.ai sign-in token (`claude setup-token`, the secret `chorus-agents-oauth-token`) by name, so every run draws on that seat with nothing to sign in to in the container; `login` gives the container no credential, and the owner signs it in to claude.ai from its console (the Sign in card; the Terminal's `/login` by hand). Each container resolves its Chorus token (and the key, in api-key mode) by name through the metadata server; nothing secret passes through the boot script. The box declares each container's host to Chorus. One shared box serves low-privilege agents; anything that pushes or deploys gets a box of its own with its own service account, a GitHub App and no public address (15). |
 
 ## 11. Data
 
@@ -323,21 +323,33 @@ with one text block, `{"behavior":"allow"}` or `{"behavior":"deny","message":"�
 Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (an image pasted
 or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer shows
 in the thread), streaming (the answer grows as the headless run produces it) and holds (a permission the run needs
-is a hold in the thread and on Governance). **Terminal** (built) is the raw terminal of the agent's container in
+is a hold in the thread and on Governance). **Sign in** (built) comes first on Chat when the agent's container has
+no credential: a card in the input's place says so and offers *Sign in with claude.ai*. The console asks the
+container's daemon to start Claude Code's own sign-in (`claude auth login` in a pty of the daemon's own); the daemon
+names the page and the console opens it in a new tab; the owner finishes the SSO there and pastes back the code the
+page shows (or the address it lands on, from which the code and state are read); the daemon types it, asks `claude
+auth status`, and answers; Chorus records the sign-in on the agent (`auth`: ok, method, end date, with the note the
+connector would write) and bench says who signed whom in. The credential lands in the agent's home on its disk and
+never passes through Chorus; the one-time code does, and is not kept. *Sign out* is the same path in reverse
+(`claude auth logout`). Only the owner and the creator may do either (`POST /api/console/agents/:id/signin`,
+`/signin/code`, `/signin/cancel`, `/signout`), each a question to the daemon over its own connection (`{t:"signin",
+id, op}`, answered by id; no daemon is a 409). The connector's heartbeat carries `auth` beside the note, so the
+console knows when to offer the card, and the interactive Claude Code in tmux is restarted after a sign-in or
+sign-out so it reads the new state. **Terminal** (built) is the raw terminal of the agent's container in
 the console: an xterm pane over a WebSocket (`/api/console/terminal?agent=<id>`, the admin session) that Chorus
 relays to the terminal daemon in the container, which connects outward to `/terminal/agent` with the agent's token
 (no inbound port on the box) and, when asked, attaches the tmux session named `claude` where an interactive Claude
-Code runs as the agent, signed in as its owner; prompts answered inline, any thread resumed, the sign-in renewed
-there. Only the agent's owner and the creator may open it; opening and closing are notices on bench (the bytes are
-not recorded); a session idle for thirty minutes, or open for eight hours, is closed; the roster says whether the
-daemon is connected. In a container with no key the agent server waits for the sign-in and says so in its
-heartbeat note, shown on the agent's console and the roster; while signed in, the note carries the end date. With a
-sign-in token in its environment the server counts as signed in; a sign-in the model API refuses holds serving for
-ten minutes, leaves the item for the next pass, and says why in the note.
+Code runs as the agent, signed in as its owner; prompts answered inline, any thread resumed, `/login` by hand when
+the card is not enough. Only the agent's owner and the creator may open it; opening and closing are notices on bench
+(the bytes are not recorded); a session idle for thirty minutes, or open for eight hours, is closed; the roster says
+whether the daemon is connected. In a container with no key the agent server waits for the sign-in, looks for it
+every fifteen seconds, and says so in its heartbeat note, shown on the agent's console and the roster; while signed
+in, the note carries the end date. With a sign-in token in its environment the server counts as signed in; a sign-in
+the model API refuses holds serving for ten minutes, leaves the item for the next pass, and says why in the note.
 
 Where this lands: Trace gets one home, a container on his own box, signed in to claude.ai as Ashish with no API
 key in it, so every run draws on his seat and then the organization's usage credits (the sign-in has an end date
-and is renewed from the Terminal). Message-driven work runs headless with holds on Chat and Governance; pairing is
+and is renewed from the console). Message-driven work runs headless with holds on Chat and Governance; pairing is
 the Terminal pane, and Remote Control once the Owner toggle is on (the working directory trusted once from a
 terminal first; not offered under zero data retention or HIPAA). The memory store still matters (the console, a
 rebuild, agents without file memory) but is no longer what the move waits on.
@@ -351,7 +363,8 @@ agents, invites, registration, welcome packet, re-key · projects, briefs, shelv
 email · the console (dashboard and topology, messages, governance, usage, roster, projects, invites, dead
 letters, settings, Talk) · container, template, group, deploy from main · governance · the connector, onboarding,
 usage · the agent image, the agents box, the canary pair, hosts on the record and on the map · the agents' disk and
-the sign-in mode (a laptop in the cloud) · the Terminal pane, its relay and the container's daemon.
+the sign-in mode (a laptop in the cloud) · the Terminal pane, its relay and the container's daemon · the sign-in from
+the console (the card, the daemon's part in it, sign out, the sign-in on the record).
 
 Next: Trace's move (15: his image with the terminal daemon, his own box, a GitHub App, no public address, signed
 in as Ashish, memory pinned, transcripts kept) · Chat: attachments, streaming, holds (`approve`) · the canaries signed

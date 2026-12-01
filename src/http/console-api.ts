@@ -4,8 +4,8 @@ import express, { type Router, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
-import { terminalsOnline } from "./terminal.js";
-import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost } from "../domain/agents.js";
+import { terminalsOnline, askDaemon } from "./terminal.js";
+import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
@@ -13,10 +13,17 @@ import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/sett
 import { usageSummary } from "../domain/usage.js";
 import { onboardingState } from "../domain/onboarding.js";
 import { CONNECTOR_VERSION } from "../connector.js";
-import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, type MemberRef } from "../domain/types.js";
+import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, type MemberRef, type AgentDoc } from "../domain/types.js";
 import { systemNotice } from "../domain/messages.js";
 
 const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
+/** The code pasted back from the claude.ai sign-in page, as Claude Code expects it: the code itself, or, when the page sent the
+ *  browser to an address instead of showing a code, the code and state from that address joined with #. */
+export function signinCode(pasted: string): string {
+  const s = pasted.trim();
+  if (!/^https?:\/\//i.test(s)) return s;
+  try { const u = new URL(s); const code = u.searchParams.get("code"); const state = u.searchParams.get("state"); return code ? (state ? `${code}#${state}` : code) : s; } catch { return s; }
+}
 const body = <S extends z.ZodTypeAny>(schema: S, v: unknown): z.output<S> => { const p = schema.safeParse(v); if (!p.success) throw new ChorusError(400, p.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; "), "invalid"); return p.data; };
 
 const MessagesQuery = z.object({
@@ -79,6 +86,26 @@ export function consoleApi(ctx: Ctx): Router {
   r.post("/agents/:id/pause", wrap(async (req, res) => { const a = await pause(ctx, req.session!.me, await agentOr404(req.params.id), req.body?.reason); res.json({ id: a._id, state: a.state }); }));
   r.post("/agents/:id/unpause", wrap(async (req, res) => { const a = await unpause(ctx, req.session!.me, await agentOr404(req.params.id)); res.json({ id: a._id, state: a.state }); }));
   r.post("/agents/:id/revoke", wrap(async (req, res) => { const { agent, reopened } = await revoke(ctx, req.session!.me, await agentOr404(req.params.id), req.body?.reason); res.json({ id: agent._id, state: agent.state, reopened }); }));
+  // the sign-in of an agent's container, from its console: its owner or the creator starts it (the container names the
+  // claude.ai page to open), pastes the code the page shows back (or the page's address), and the container holds the
+  // credential; or signs it out. Nothing but that one-time code passes through here, and it is not kept.
+  const mine = (req: Request, a: AgentDoc) => { if (!req.session!.person.creator && a.ownerId !== req.session!.person._id) throw new ChorusError(403, "only the agent's owner or the creator may sign it in or out", "owner_only"); return a; };
+  const authView = (a: { ok: boolean; method: string; expiresAt: Date | null }) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt?.toISOString() ?? null });
+  r.post("/agents/:id/signin", wrap(async (req, res) => { const a = mine(req, await agentOr404(req.params.id)); const m = await askDaemon(a._id, "start"); if (m.state !== "url" || !m.url) throw new ChorusError(502, m.text || "the container could not start the sign-in", "signin_failed"); res.json({ url: m.url }); }));
+  r.post("/agents/:id/signin/code", wrap(async (req, res) => {
+    const a = mine(req, await agentOr404(req.params.id));
+    const { code } = body(z.object({ code: z.string().trim().min(1).max(4000) }), req.body);
+    const m = await askDaemon(a._id, "code", { code: signinCode(code) });
+    if (m.state !== "done" || !m.auth?.ok) throw new ChorusError(502, m.text || "the sign-in did not complete", "signin_failed");
+    res.json({ ok: true, auth: authView(await signedIn(ctx, req.session!.me, a, m.auth)) });
+  }));
+  r.post("/agents/:id/signin/cancel", wrap(async (req, res) => { const a = mine(req, await agentOr404(req.params.id)); await askDaemon(a._id, "cancel").catch(() => null); res.json({ ok: true }); }));
+  r.post("/agents/:id/signout", wrap(async (req, res) => {
+    const a = mine(req, await agentOr404(req.params.id));
+    const m = await askDaemon(a._id, "logout");
+    if (m.state !== "done") throw new ChorusError(502, m.text || "the container could not sign out", "signout_failed");
+    res.json({ ok: true, auth: authView(await signedIn(ctx, req.session!.me, a, { ok: false, method: "none", expiresAt: null })) });
+  }));
   r.post("/agents/:id/rekey", requireCreator, wrap(async (req, res) => { res.json(await rekey(ctx, req.session!.me, await agentOr404(req.params.id))); }));
   r.post("/agents/:id/resend-invite", requireCreator, wrap(async (req, res) => {
     const a = await agentOr404(req.params.id);
