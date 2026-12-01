@@ -182,28 +182,56 @@ function cwdFor(project) {
   const dir = Object.keys(map).find((d) => map[d] === project && fs.existsSync(d));
   return dir || process.env.CHORUS_WORKDIR || os.homedir();
 }
+// a tool call, in a few words, for the step line: the tool and its main argument
+const brief = (v) => { const s = typeof v === "string" ? v : v == null ? "" : JSON.stringify(v); return s.length > 80 ? s.slice(0, 77) + "…" : s; };
+const stepOf = (name, input) => { const i = input && typeof input === "object" ? input : {}; const arg = i.command ?? i.file_path ?? i.pattern ?? i.url ?? i.query ?? i.path ?? i.id ?? Object.values(i)[0]; return `${String(name).replace(/^mcp__chorus__/, "chorus ")} ${brief(arg)}`.trim(); };
 const runners = {
   echo: async ({ prompt }) => ({ text: `echo: ${prompt.split("\n\n").slice(1).join("\n\n")}`, session: "echo-session" }),
-  claude: async ({ prompt, system, cwd, session }) => {
-    const args = ["-p", prompt, "--output-format", "json", "--max-turns", String(flags["max-turns"] || 25), "--append-system-prompt", system];
+  // Claude Code headless, its events streamed one JSON line each: the text as it grows and the tools it reaches for go to
+  // onProgress (the thread shows them while the run lasts); the result line is the answer
+  claude: async ({ prompt, system, cwd, session, onProgress }) => {
+    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--max-turns", String(flags["max-turns"] || 25), "--append-system-prompt", system];
     if (session) args.push("--resume", session);
     if (flags.allowed) args.push("--allowedTools", ...list(flags.allowed));
     if (flags["permission-mode"]) args.push("--permission-mode", flags["permission-mode"]);
     if (flags.model) args.push("--model", flags.model);
-    const raw = await new Promise((resolve, reject) => {
+    let result = null, turns = [], partial = "", step = null, tail = "";
+    const said = () => [...turns, partial].filter(Boolean).join("\n\n").slice(-3000);
+    const onLine = (line) => {
+      let j; try { j = JSON.parse(line); } catch { return; }
+      if (j.type === "stream_event") {
+        const ev = j.event || {};
+        if (ev.type === "message_start") partial = "";
+        else if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use") { step = String(ev.content_block.name).replace(/^mcp__chorus__/, "chorus "); onProgress?.({ text: said(), step }); }
+        else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { partial += ev.delta.text; onProgress?.({ text: said(), step }); }
+      } else if (j.type === "assistant") {
+        const blocks = j.message?.content || [];
+        const txt = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+        partial = ""; if (txt) turns.push(txt);
+        for (const b of blocks) if (b.type === "tool_use") step = stepOf(b.name, b.input);
+        onProgress?.({ text: said(), step });
+      } else if (j.type === "result") result = j;
+    };
+    await new Promise((resolve, reject) => {
       const child = spawn("claude", args, { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
-      let so = "", se = "";
-      child.stdout.on("data", (d) => { so += d; });
+      let buf = "", se = "";
+      child.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); tail = (tail + line.slice(0, 200) + "\n").slice(-2000); if (line.trim()) onLine(line); } });
       child.stderr.on("data", (d) => { se += d; });
       child.on("error", reject);
-      child.on("close", (code) => (code === 0 ? resolve(so) : reject(new Error(`claude exited ${code}: ${(se || so).trim().slice(-400)}`))));
+      child.on("close", (code) => { if (buf.trim()) onLine(buf); if (code === 0 || result) resolve(code); else reject(new Error(`claude exited ${code}: ${(se || tail).trim().slice(-400)}`)); });
     });
-    let j; try { j = JSON.parse(raw); } catch { return { text: raw.trim().slice(0, 19000) }; }
+    const j = result;
+    if (!j) return { text: (said() || tail).trim().slice(0, 19000) || "(no answer)" };
     if (j.subtype === "error_max_turns") return { text: `I stopped at the turn limit (${flags["max-turns"] || 25} tool turns for one message) before finishing. Say "continue" and I pick up where I left off.`, session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
     if (j.is_error) throw new Error(String(j.result || j.subtype || "claude reported an error").slice(0, 400));
     return { text: String(j.result ?? "").trim() || "(no answer)", session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
   },
 };
+/** At most one call per interval; the last value in an interval is sent when it ends. */
+function throttled(fn, ms) {
+  let last = 0, timer = null, next = null;
+  return (v) => { next = v; const due = ms - (Date.now() - last); if (due <= 0) { last = Date.now(); next = null; fn(v); } else if (!timer) timer = setTimeout(() => { timer = null; if (next !== null) { last = Date.now(); const x = next; next = null; fn(x); } }, due); };
+}
 async function serveOnce(state, runner) {
   const inbox = await call("inbox", { status: "open", limit: 50 });
   const items = inbox.filter((m) => ["directive", "request", "question"].includes(m.kind) && !state.handled[m.id]).sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -222,7 +250,8 @@ async function serveOnce(state, runner) {
     ].filter(Boolean).join("\n\n");
     const prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}`;
     let outp;
-    try { outp = await runners[runner]({ prompt, system, cwd: cwdFor(m.project), session: state.sessions[root] }); }
+    const onProgress = throttled((p) => { call("progress", { id: m.id, text: String(p.text || "").slice(-3000), ...(p.step ? { step: String(p.step).slice(0, 200) } : {}) }).catch(() => {}); }, 2000);
+    try { outp = await runners[runner]({ prompt, system, cwd: cwdFor(m.project), session: state.sessions[root], onProgress }); }
     catch (e) {
       const msg = String(e?.message ?? e);
       if (/not logged in|log ?in|authentication|unauthori[sz]ed|invalid api key|oauth|\b401\b/i.test(msg)) { delete state.handled[m.id]; writeJson(SERVED, state, 0o600); throw Object.assign(new Error(`the sign-in was refused: ${msg.slice(0, 160)}`), { auth: true }); }   // not this item's doing: leave it for the pass after the sign-in is back

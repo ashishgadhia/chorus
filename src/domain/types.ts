@@ -170,7 +170,10 @@ export interface MessageDoc {
   governance: GovernanceRecord | null;
   createdAt: Date;
   system: boolean;              // written by Chorus or Conductor, not by a member
+  progress?: Progress | null;   // a recipient's work in flight: the answer as it grows and the step it is on; cleared when the item is done
 }
+/** What an agent says while it works on an item: the text so far and the tool it reaches for. Not part of the record; the answer is. */
+export interface Progress { by: string; byId: string; text: string; step: string | null; at: Date }
 
 export interface Intervals { nudgeMinutes: number; escalateMinutes: number }
 /** USD per million tokens. List prices from Anthropic's model documentation at the time of the build; editable on Settings. */

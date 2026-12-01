@@ -203,6 +203,7 @@ export function viewFor(m: MessageDoc, me: MemberRef) {
     recipients: m.recipients.map((x) => ({ name: x.name, status: x.refused ? "refused" : x.deniedAt ? "denied" : x.held ? "held" : x.doneAt ? "done" : x.ackedAt ? "ack" : x.deliveredAt ? "delivered" : "pending", resolution: x.resolution, nudges: x.nudges, escalated: !!x.escalatedAt, approvedBy: x.approvedBy, deniedBy: x.deniedBy })),
     governance: m.governance ? { verdict: m.governance.verdict, outcome: r ? (r.refused ? "refused" : r.deniedAt ? "denied" : r.held ? "waiting for approval" : r.approvedAt ? "approved" : "clear") : m.governance.verdict === "hold" ? (m.recipients.some((x) => x.held) ? "waiting for approval" : m.recipients.every((x) => x.deniedAt) ? "denied" : "approved") : m.governance.verdict === "refuse" ? "refused" : "clear", capabilities: m.governance.capabilities, declared: m.governance.declared, classified: m.governance.classified, confidence: m.governance.confidence, rationale: m.governance.rationale, classifier: m.governance.classifier, reasons: m.governance.reasons, review: m.governance.review } : null,
     asks: m.asks ?? [],
+    progress: m.progress ? { by: m.progress.by, text: m.progress.text, step: m.progress.step, at: m.progress.at.toISOString() } : null,
   };
 }
 export type MessageView = ReturnType<typeof viewFor>;
@@ -255,9 +256,22 @@ export async function done(ctx: Ctx, me: MemberRef, id: string, resolution: stri
   if (secret) throw new ChorusError(422, `the resolution looks like it contains ${secret}`, "secret_shape");
   const now = ctx.now();
   const r = m.recipients.find((x) => x.id === me.id && x.kind === me.kind)!;
-  await ctx.store.messages.updateOne({ _id: id }, { $set: { "recipients.$[r].doneAt": now, "recipients.$[r].resolution": resolution, "recipients.$[r].ackedAt": r.ackedAt ?? now, "recipients.$[r].deliveredAt": r.deliveredAt ?? now } }, { arrayFilters: [{ "r.id": me.id, "r.kind": me.kind }] });
+  await ctx.store.messages.updateOne({ _id: id }, { $set: { "recipients.$[r].doneAt": now, "recipients.$[r].resolution": resolution, "recipients.$[r].ackedAt": r.ackedAt ?? now, "recipients.$[r].deliveredAt": r.deliveredAt ?? now }, ...(m.progress?.byId === me.id ? { $unset: { progress: "" } } : {}) }, { arrayFilters: [{ "r.id": me.id, "r.kind": me.kind }] });
   await completeOnboarding(ctx, m, me);
   return viewFor((await ctx.store.messages.findOne({ _id: id }))!, me);
+}
+
+/** A recipient says how its work on an open item is going: the answer so far and the step it is on. Shown in the thread while the
+ *  item is open; gone when it is done. The text is screened for secret shapes like any text on the bus. */
+export async function progress(ctx: Ctx, me: MemberRef, id: string, patch: { text?: string; step?: string | null }): Promise<{ ok: true }> {
+  const m = await recipientMessage(ctx, me, id);
+  const r = m.recipients.find((x) => x.id === me.id && x.kind === me.kind)!;
+  if (r.doneAt) throw new ChorusError(409, `${id} is already done for you`, "already_done");
+  const text = (patch.text ?? "").slice(-4000);
+  const secret = findSecretShape(text);
+  if (secret) throw new ChorusError(422, `the progress text looks like it contains ${secret}`, "secret_shape");
+  await ctx.store.messages.updateOne({ _id: id }, { $set: { progress: { by: me.name, byId: me.id, text, step: patch.step ? patch.step.slice(0, 200) : null, at: ctx.now() } } });
+  return { ok: true };
 }
 
 /** A message and everything that names it in `re`, oldest first, as the caller sees them. Membership of the project is required. */

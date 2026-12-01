@@ -124,7 +124,11 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
               </div>
             );
           })}
-          {waiting && <div className="turn theirs working"><Avatar name={name} kind="agent" size={24} /><div className="bubble"><span className="dots"><i /><i /><i /></span> {name} is working on it</div></div>}
+          {waiting && (() => { const p = turns[turns.length - 1]!.progress; return (
+            <div className="turn theirs working" id="console-working"><Avatar name={name} kind="agent" size={24} /><div className="bubble">
+              {p?.text && <Body text={p.text} />}
+              <span className="line"><span className="dots"><i /><i /><i /></span> {p?.step ? <span className="mono step">{p.step}</span> : <span>{name} is working on it</span>}</span>
+            </div></div>); })()}
           <div ref={endRef} />
         </div>
         {agent && mayTerminal && signedOut ? <SignInCard agent={agent} onChanged={() => roster.reload()} /> : <div className="ch-console-input">

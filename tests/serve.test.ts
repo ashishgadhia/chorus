@@ -100,4 +100,37 @@ describe("serve", () => {
       expect(signedOut.note.text).toBe("waiting for sign-in: open the agent on the console");
     } finally { child.kill(); fs.rmSync(creds, { force: true }); }
   });
+
+  it("streams: the answer as it grows and the step the run is on show in the thread while the item is open, and are gone once it is done", async () => {
+    // a stand-in Claude Code that streams a run slowly: a first turn with a tool use, a second turn, the result
+    const bin = path.join(home, "bin-stream"); fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "claude"), [
+      "#!/bin/sh",
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi`,
+      `echo '{"type":"system","subtype":"init","session_id":"s-stream"}'`,
+      `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Looking at the sandbox first."},{"type":"tool_use","name":"Read","input":{"file_path":"/tmp/notes.md"}}]},"session_id":"s-stream"}'`,
+      "sleep 3",
+      `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Three plus three is six."}]},"session_id":"s-stream"}'`,
+      "sleep 3",
+      `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"Three plus three is six.","session_id":"s-stream","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5}}'`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "What is three plus three, slowly?", priority: "now" });
+    expect(asked.status).toBe(201);
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [pkg, "--as", "Canary", "serve", "--runner", "claude", "--every", "1", "--no-usage"], { env: { HOME: home, CHORUS_URL: h.base, PATH: `${bin}:/usr/bin:/bin` }, stdio: ["ignore", "ignore", "pipe"] });
+    let log = ""; child.stderr.on("data", (d) => { log += d; });
+    const threadOf = async () => (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
+    const until = async (pred: (t: any[]) => boolean, what: string) => { for (let i = 0; i < 60; i++) { const t = await threadOf(); if (pred(t)) return t; await new Promise((r) => setTimeout(r, 250)); } throw new Error(`never saw ${what}; connector said: ${log.slice(-400)}`); };
+    try {
+      const inFlight = await until((t) => !!t[0].progress?.text, "progress");
+      expect(inFlight[0].progress).toMatchObject({ by: "Canary", text: "Looking at the sandbox first.", step: "Read /tmp/notes.md" });
+      const grown = await until((t) => /six/.test(t[0].progress?.text ?? ""), "the answer growing");
+      expect(grown[0].progress.text).toBe("Looking at the sandbox first.\n\nThree plus three is six.");
+      const answered = await until((t) => t.some((m) => m.kind === "answer"), "the answer");
+      expect(answered.find((m) => m.kind === "answer").text).toBe("Three plus three is six.");
+      expect(answered[0].progress).toBeNull();
+      expect(answered[0].recipients.find((r: any) => r.name === "Canary").status).toBe("done");
+    } finally { child.kill(); }
+  });
 });

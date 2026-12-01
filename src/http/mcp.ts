@@ -9,7 +9,7 @@ import { agentByToken, heartbeat, introduce, rotate, ref, policiesFor, declareCl
 import { usageStatus, reportUsage } from "../domain/usage.js";
 import { getSettings } from "../domain/settings.js";
 import { CONNECTOR_VERSION, CLIENT_HEADER, installLines, parseClientVersion } from "../connector.js";
-import { ack, directory, done, inbox, InboxSchema, send, SendSchema, thread } from "../domain/messages.js";
+import { ack, directory, done, inbox, InboxSchema, send, SendSchema, thread, progress } from "../domain/messages.js";
 import { ChorusError, KINDS, PRIORITIES, WakeSchema, type AgentDoc } from "../domain/types.js";
 import { projectByName, isMember, setBrief, addShelfItem, removeShelfItem, briefView, shelfView, projectsOf } from "../domain/projects.js";
 import { RULES_TEXT } from "../rules.js";
@@ -60,6 +60,9 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
 
   server.registerTool("done", { title: "Done", description: "Close a directive, request or question addressed to you with a one-line resolution.", inputSchema: { id: z.string(), resolution: z.string().min(1).max(2000) } },
     async ({ id, resolution }) => { try { await floor(); return text(await done(ctx, me, id, resolution)); } catch (e) { return fail(e); } });
+
+  server.registerTool("progress", { title: "Progress", description: "Say how your work on an open item is going: the answer so far (text) and the step you are on (step, e.g. a tool and its argument). Shown in the thread while the item is open; cleared when you mark it done. The connector's serve mode does this for you as the run produces output.", inputSchema: { id: z.string(), text: z.string().max(4000).optional(), step: z.string().max(200).optional() } },
+    async ({ id, text: t, step }) => { try { await floor(); return text(await progress(ctx, me, id, { text: t, step })); } catch (e) { return fail(e); } });
 
   server.registerTool("thread", { title: "Thread", description: "A message and every message that names it in re, oldest first.", inputSchema: { id: z.string() } },
     async ({ id }) => { try { return text(await thread(ctx, me, id)); } catch (e) { return fail(e); } });

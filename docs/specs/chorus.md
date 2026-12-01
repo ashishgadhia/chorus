@@ -322,8 +322,12 @@ with one text block, `{"behavior":"allow"}` or `{"behavior":"deny","message":"â€
 
 Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (an image pasted
 or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer shows
-in the thread), streaming (the answer grows as the headless run produces it) and holds (a permission the run needs
-is a hold in the thread and on Governance). **Sign in** (built) comes first on Chat when the agent's container has
+in the thread), streaming (built: the answer grows as the headless run produces it) and holds (a permission the run
+needs is a hold in the thread and on Governance). Streaming: the connector runs Claude Code with its events
+streamed one JSON line each and, at most every two seconds, tells Chorus how the run is going through the
+`progress` tool (the text said so far, the tool it reaches for and its main argument); Chorus keeps that on the item
+as `progress` (a recipient's, for an open item, screened for secret shapes like any text) and the thread shows it
+in the working bubble; `done` clears it, so the record carries the answer and not the drafts. **Sign in** (built) comes first on Chat when the agent's container has
 no credential: a card in the input's place says so and offers *Sign in with claude.ai*. The console asks the
 container's daemon to start Claude Code's own sign-in (`claude auth login` in a pty of the daemon's own); the daemon
 names the page and the console opens it in a new tab; the owner finishes the SSO there and pastes back the code the

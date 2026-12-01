@@ -133,6 +133,11 @@ if (traceTok) {
   const { StreamableHTTPClientTransport: T2 } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const tc = new C2({ name: "walk-trace-2", version: "0" });
   await tc.connect(new T2(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
+  // the run in flight: Trace says how it is going (the connector does this as Claude Code streams); the thread shows the answer growing and the step
+  await tc.callTool({ name: "progress", arguments: { id: asked.body.id, text: "Checking the gate on dev first: the suite ran at 06:10 and the labels gate is in it. Now the demo tenant.", step: "Bash npm test" } });
+  await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
+  console.log("working bubble:", await page.evaluate(() => document.querySelector("#console-working .body")?.textContent?.slice(0, 40)), "| step:", await page.evaluate(() => document.querySelector("#console-working .step")?.textContent));
+  await page.screenshot({ path: `${OUT}/console-talk-working.png` });
   await tc.callTool({ name: "send", arguments: { project: "ai-native", to: [me], kind: "answer", text: "The gate is green on dev as of this morning: 212 tests, the labels gate included. I need the word on cutting RC-22, and whether the demo tenant should be refreshed first.\n\n```\nnpm test → 212 passed\n```", re: asked.body.id } });
   await tc.callTool({ name: "done", arguments: { id: asked.body.id, resolution: "answered: gate green, waiting on the RC-22 word" } });
   await tc.close();

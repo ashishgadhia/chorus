@@ -339,7 +339,10 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-chat .body { white-space: pre-wrap; line-height: 1.5; overflow-wrap: anywhere; }
 .ch-chat .body pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.65rem; font-family: var(--font-mono); font-size: 0.8rem; overflow-x: auto; margin: 0.4rem 0; white-space: pre; }
 .ch-chat .links { display: grid; gap: 0.2rem; font-size: 0.85rem; word-break: break-all; margin-top: 0.3rem; }
-.ch-chat .working .bubble { color: var(--muted); font-size: 0.9rem; display: inline-flex; align-items: center; gap: 0.5rem; }
+.ch-chat .working .bubble { color: var(--muted); font-size: 0.9rem; display: grid; gap: 0.35rem; }
+.ch-chat .working .body { color: var(--fg); font-size: 0.95rem; }
+.ch-chat .working .line { display: inline-flex; align-items: center; gap: 0.5rem; }
+.ch-chat .working .step { font-size: 0.78rem; color: var(--muted); }
 .dots { display: inline-flex; gap: 3px; }
 .dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--spot); animation: blink 1.2s infinite ease-in-out; }
 .dots i:nth-child(2) { animation-delay: 0.2s; } .dots i:nth-child(3) { animation-delay: 0.4s; }
