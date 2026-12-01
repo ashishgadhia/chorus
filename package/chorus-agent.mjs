@@ -254,15 +254,22 @@ function authStatus() {
 }
 const authNote = (a) => a.why ? a.why : a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the agent on the console";
 const authReport = (a) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt || null });   // what the heartbeat carries, so the console knows whether to offer the sign-in
+// a sign-in or a sign-out, from the console's card or the terminal, changes Claude Code's credentials file: watch it, so the
+// change is noticed within a pass without asking Claude Code every time
+const CREDENTIALS = path.join(os.homedir(), ".claude", ".credentials.json");
+const credentialsMark = () => { try { const s = fs.statSync(CREDENTIALS); return `${s.mtimeMs}:${s.size}`; } catch { return "none"; } };
 if (command === "serve") {
   const runner = flags.runner || "claude"; if (!runners[runner]) die(`no runner named ${runner}`);
   const every = Math.max(5, Number(flags.every || 20)) * 1000, once = flags.once === "true";
   const state = readJson(SERVED, { handled: {}, sessions: {} });
-  let lastHeartbeat = 0, usageDay = null, served = 0, auth = authStatus(), authAt = Date.now(), noted = null;
+  let lastHeartbeat = 0, usageDay = null, served = 0, auth = authStatus(), authAt = Date.now(), noted = null, credentials = credentialsMark();
   console.error(`${as}: serving with ${runner} every ${every / 1000}s from ${BASE} (${authNote(auth)})`);
   while (true) {
     try {
-      if (!auth.ok || Date.now() - authAt > 10 * 60000) { auth = authStatus(); authAt = Date.now(); }   // a sign-in has an end date: carry it while it lasts, wait when it has run out
+      // the sign-in is re-read when the credentials file changes (a sign-in or sign-out, within a pass), every minute while
+      // waiting (a hold ending, a sign-in kept elsewhere), and every ten minutes while signed in (the end date)
+      const mark = credentialsMark(), since = Date.now() - authAt;
+      if (mark !== credentials || since > 10 * 60000 || (!auth.ok && since > 60000)) { auth = authStatus(); authAt = Date.now(); credentials = mark; }
       const note = authNote(auth);
       if (note !== noted || Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo, note, auth: authReport(auth) }); lastHeartbeat = Date.now(); if (note !== noted) console.error(`${as}: ${note}`); noted = note; }
       if (auth.ok) {
@@ -275,7 +282,7 @@ if (command === "serve") {
       if (e?.auth) { authHoldUntil = Date.now() + 10 * 60000; authHoldWhy = `the model API refused the sign-in; trying again in 10 min (check the sign-in, or the token secret)`; auth = authStatus(); }
     }
     if (once) break;
-    await sleep(auth.ok ? every : Math.max(every, 15000));   // waiting for the sign-in: look again soon, so the first answer follows it closely
+    await sleep(every);
   }
   out({ served, handled: Object.keys(state.handled).length, sessions: Object.keys(state.sessions).length, auth: authNote(auth) });
   process.exit(0);

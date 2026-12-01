@@ -342,9 +342,11 @@ relays to the terminal daemon in the container, which connects outward to `/term
 Code runs as the agent, signed in as its owner; prompts answered inline, any thread resumed, `/login` by hand when
 the card is not enough. Only the agent's owner and the creator may open it; opening and closing are notices on bench
 (the bytes are not recorded); a session idle for thirty minutes, or open for eight hours, is closed; the roster says
-whether the daemon is connected. In a container with no key the agent server waits for the sign-in, looks for it
-every fifteen seconds, and says so in its heartbeat note, shown on the agent's console and the roster; while signed
-in, the note carries the end date. With a sign-in token in its environment the server counts as signed in; a sign-in
+whether the daemon is connected; its status line says whether the agent is signed in, and a session a sign-in or
+sign-out ends reopens by itself. In a container with no key the agent server waits for the sign-in and says so in its
+heartbeat note, shown on the agent's console and the roster; it notices a sign-in or a sign-out within a pass by
+watching Claude Code's credentials file (and asks every minute while waiting, every ten while signed in, for the
+end date); while signed in, the note carries the end date. With a sign-in token in its environment the server counts as signed in; a sign-in
 the model API refuses holds serving for ten minutes, leaves the item for the next pass, and says why in the note.
 
 Where this lands: Trace gets one home, a container on his own box, signed in to claude.ai as Ashish with no API

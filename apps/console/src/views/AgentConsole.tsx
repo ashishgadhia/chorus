@@ -135,7 +135,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
           </div>
         </div>}
         </>}
-        {mode === "terminal" && agent && <TerminalPane agentId={agent.id} agentName={name} />}
+        {mode === "terminal" && agent && <TerminalPane agentId={agent.id} agentName={name} auth={agent.auth} />}
         {err && <p className="err">{err}</p>}
       </aside>
     </>

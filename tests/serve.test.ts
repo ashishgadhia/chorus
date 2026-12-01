@@ -75,4 +75,29 @@ describe("serve", () => {
       expect(roster.auth).toMatchObject({ ok: true, method: "claude.ai token", expiresAt: null });
     } finally { extraEnv = {}; }
   });
+
+  it("notices a sign-in and a sign-out within a pass, by Claude Code's credentials file, and the heartbeat says so", async () => {
+    // a stand-in Claude Code on the path: signed in exactly when the credentials file exists
+    const bin = path.join(home, "bin"); fs.mkdirSync(bin, { recursive: true });
+    const creds = path.join(home, ".claude", ".credentials.json"); fs.mkdirSync(path.dirname(creds), { recursive: true }); fs.rmSync(creds, { force: true });
+    fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nif [ "$1" = "auth" ] && [ "$2" = "status" ]; then\n  if [ -f "$HOME/.claude/.credentials.json" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":"2026-12-29T00:00:00.000Z"}'; else echo '{"loggedIn":false,"authMethod":"none"}'; fi\n  exit 0\nfi\necho "unexpected: $*" >&2; exit 1\n`, { mode: 0o755 });
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [pkg, "--as", "Canary", "serve", "--runner", "claude", "--every", "1", "--no-usage"], { env: { HOME: home, CHORUS_URL: h.base, PATH: `${bin}:/usr/bin:/bin` }, stdio: ["ignore", "ignore", "pipe"] });
+    let log = ""; child.stderr.on("data", (d) => { log += d; });
+    const until = async (pred: (row: any) => boolean, what: string) => {
+      for (let i = 0; i < 40; i++) { const row = (await h.api(creator, "GET", "/agents")).body.find((a: any) => a.name === "Canary"); if (pred(row)) return row; await new Promise((r) => setTimeout(r, 250)); }
+      throw new Error(`never saw ${what}; connector said: ${log.slice(-400)}`);
+    };
+    try {
+      const waiting = await until((r) => r.auth && !r.auth.ok && r.auth.method === "none", "waiting for sign-in");
+      expect(waiting.note.text).toBe("waiting for sign-in: open the agent on the console");
+      fs.writeFileSync(creds, JSON.stringify({ claudeAiOauth: { accessToken: "not-a-real-token" } }), { mode: 0o600 });
+      const signedIn = await until((r) => r.auth?.ok === true, "signed in");
+      expect(signedIn.auth).toMatchObject({ ok: true, method: "claude.ai", expiresAt: "2026-12-29T00:00:00.000Z" });
+      expect(signedIn.note.text).toBe("signed in (claude.ai), expires 2026-12-29");
+      fs.rmSync(creds);
+      const signedOut = await until((r) => r.auth?.ok === false, "signed out");
+      expect(signedOut.note.text).toBe("waiting for sign-in: open the agent on the console");
+    } finally { child.kill(); fs.rmSync(creds, { force: true }); }
+  });
 });
