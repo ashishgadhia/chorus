@@ -403,3 +403,16 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-topology .node.more .title { fill: var(--muted); }
 .ch-topology .side.cloud .count { fill: var(--violet); }
 .ch-topology .side.off .count { fill: var(--muted); }
+
+/* the Terminal pane on the agent console: the raw terminal of the container, on the ink stage */
+.ch-console.terminal-mode { grid-template-rows: auto auto 1fr; }
+.ch-terminal { display: grid; grid-template-rows: auto 1fr; gap: 0.4rem; min-height: 0; }
+.ch-terminal-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--muted); }
+.ch-terminal-status .dot, #console-mode .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.ch-terminal-status .dot.open, #console-mode .dot.online { background: var(--signal, #2fb67c); }
+.ch-terminal-status .dot.offline, .ch-terminal-status .dot.closed, #console-mode .dot.offline { background: var(--faint); }
+.ch-terminal-status .dot.connecting { background: var(--spot); }
+.ch-terminal-box { background: #0e0f12; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.45rem; min-height: 16rem; overflow: hidden; }
+.ch-terminal-box .xterm { height: 100%; }
+.pill.note { max-width: 24rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill.note.spot { background: var(--spot-soft); color: var(--spot); border-color: transparent; }

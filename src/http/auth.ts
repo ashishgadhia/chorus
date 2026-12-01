@@ -25,22 +25,24 @@ async function issueCookie(ctx: Ctx, res: Response, person: PersonDoc) {
   res.cookie(COOKIE, jwt, { httpOnly: true, sameSite: "lax", secure: ctx.config.DEPLOY_ENV === "production", maxAge: 12 * 3600 * 1000, path: "/" });
 }
 
-function readCookie(req: Request): string | null {
-  const raw = req.header("cookie") ?? "";
-  const m = raw.split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
-  return m ? decodeURIComponent(m.slice(COOKIE.length + 1)) : null;
+/** The session a cookie header names, when it names an admin; null otherwise. Shared by the middleware and the
+ *  terminal relay, which authenticates a WebSocket upgrade the same way. */
+export async function sessionFromCookie(ctx: Ctx, cookieHeader: string | undefined): Promise<Session | null> {
+  try {
+    const m = (cookieHeader ?? "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
+    const jwt = m ? decodeURIComponent(m.slice(COOKIE.length + 1)) : null;
+    if (!jwt) return null;
+    const { payload } = await jwtVerify(jwt, secret(ctx));
+    const person = await ctx.store.people.findOne({ _id: String(payload.pid) });
+    return person && person.admin ? { person, me: personRef(person) } : null;
+  } catch { return null; }   // an invalid cookie is simply no session
 }
 
 /** Attach req.session when a valid cookie names an admin. Never fails the request by itself. */
 export function sessionMiddleware(ctx: Ctx) {
   return async (req: Request, _res: Response, next: NextFunction) => {
-    try {
-      const jwt = readCookie(req);
-      if (!jwt) return next();
-      const { payload } = await jwtVerify(jwt, secret(ctx));
-      const person = await ctx.store.people.findOne({ _id: String(payload.pid) });
-      if (person && person.admin) req.session = { person, me: personRef(person) };
-    } catch { /* an invalid cookie is simply no session */ }
+    const s = await sessionFromCookie(ctx, req.header("cookie"));
+    if (s) req.session = s;
     next();
   };
 }

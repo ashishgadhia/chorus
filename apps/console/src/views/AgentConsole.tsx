@@ -8,6 +8,7 @@ import { api, useResource, fmt, type Me, type MessageView, type AgentView } from
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
 import { hostIcon, hostDetail } from "../host";
+import { TerminalPane } from "./Terminal";
 
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
@@ -26,6 +27,8 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
   const [sending, setSending] = useState(false);
   const [root, setRoot] = useState<string | null>(null);
   const [fresh, setFresh] = useState(false); // "New conversation": the next send starts a new thread
+  const [mode, setMode] = useState<"chat" | "terminal">("chat");   // Chat is the record; Terminal is the raw terminal of the container, for its owner and the creator
+  const mayTerminal = !!agent && (me.creator || agent.owner?.id === me.id);
   const [speak, setSpeak] = useState<boolean>(() => { try { return localStorage.getItem("chorus-speak") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("chorus-speak", speak ? "1" : "0"); } catch { /* fine */ } }, [speak]);
 
@@ -83,20 +86,24 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
   return (
     <>
       <div className="ch-scrim" onClick={onClose} />
-      <aside className="ch-drawer ch-console" role="dialog" aria-label={`Talk to ${name}`}>
+      <aside className={`ch-drawer ch-console ${mode === "terminal" ? "terminal-mode" : ""}`} role="dialog" aria-label={`Talk to ${name}`}>
         <div className="ch-drawer-head">
-          <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}{agent?.client?.host && <span className="pill host" title={hostDetail(agent.client.host)}><Icon name={hostIcon(agent.client.host)} size={11} />{agent.client.host.kind}</span>}<Help k="console" /></h2>
+          <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}{agent?.client?.host && <span className="pill host" title={hostDetail(agent.client.host)}><Icon name={hostIcon(agent.client.host)} size={11} />{agent.client.host.kind}</span>}{agent?.note && <span className={`pill note ${/waiting/i.test(agent.note.text) ? "spot" : ""}`} title={`as of ${fmt(agent.note.at)}`}>{agent.note.text}</span>}<Help k="console" /></h2>
           <span className="row-inline">
             <button className={`iconbtn ${speak ? "on" : ""}`} onClick={() => setSpeak(!speak)} title={speak ? "Stop reading answers aloud" : "Read answers aloud"} aria-pressed={speak}><Icon name="speaker" size={16} /></button>
             <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
           </span>
         </div>
         <div className="ch-console-bar">
-          <label className="small muted">in<select value={project} onChange={(e) => { setProject(e.target.value); setRoot(null); setFresh(false); }} aria-label="Project">{projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
-          <div className="ch-tabs" role="tablist"><button role="tab" aria-selected={kind === "question"} className={kind === "question" ? "on" : ""} onClick={() => setKind("question")}>Ask</button><button role="tab" aria-selected={kind === "directive"} className={kind === "directive" ? "on" : ""} onClick={() => setKind("directive")} title="A directive is an instruction; it carries weight from you">Direct</button></div>
-          <button className="link small" onClick={() => { setRoot(null); setFresh(true); }} disabled={!root}>New conversation</button>
+          {mayTerminal && <div className="ch-tabs" role="tablist" id="console-mode"><button role="tab" aria-selected={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => setMode("chat")}><Icon name="thread" size={13} />Chat</button><button role="tab" aria-selected={mode === "terminal"} className={mode === "terminal" ? "on" : ""} onClick={() => setMode("terminal")} title={agent?.terminal ? "The raw terminal of the container" : "The container's terminal daemon is not connected"}><span className={`dot ${agent?.terminal ? "online" : "offline"}`} />Terminal<Help k="terminal" /></button></div>}
+          {mode === "chat" && <>
+            <label className="small muted">in<select value={project} onChange={(e) => { setProject(e.target.value); setRoot(null); setFresh(false); }} aria-label="Project">{projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
+            <div className="ch-tabs" role="tablist"><button role="tab" aria-selected={kind === "question"} className={kind === "question" ? "on" : ""} onClick={() => setKind("question")}>Ask</button><button role="tab" aria-selected={kind === "directive"} className={kind === "directive" ? "on" : ""} onClick={() => setKind("directive")} title="A directive is an instruction; it carries weight from you">Direct</button></div>
+            <button className="link small" onClick={() => { setRoot(null); setFresh(true); }} disabled={!root}>New conversation</button>
+          </>}
           {agent?.lastSeen && <span className="faint small">seen {fmt(agent.lastSeen)}</span>}
         </div>
+        {mode === "chat" && <>
         <div className="ch-chat">
           {!root && !turns.length && <div className="ch-empty"><span className="glyph"><Icon name="thread" size={22} /></span><strong>{agent ? `Talk to ${name}.` : "Loading…"}</strong><span>{agent?.state === "active" ? `What you write is a question or a directive on the bus; the answer lands here. ${agent.client?.host?.kind === "container" ? `${name} runs in a container and answers within its polling interval.` : agent.client?.host?.kind === "laptop" ? `${name} runs on a laptop and answers at its next session start.` : "An agent in a container answers within its polling interval; one on a laptop at its next session start."}` : "This agent is not active; it will read your message when it is."}</span></div>}
           {turns.map((m) => {
@@ -123,6 +130,8 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
             <button className="btn" onClick={send} disabled={!text.trim() || !project || sending}><Icon name="send" size={14} />{kind === "question" ? "Ask" : "Direct"}</button>
           </div>
         </div>
+        </>}
+        {mode === "terminal" && agent && <TerminalPane agentId={agent.id} agentName={name} />}
         {err && <p className="err">{err}</p>}
       </aside>
     </>

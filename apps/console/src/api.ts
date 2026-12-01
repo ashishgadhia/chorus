@@ -42,6 +42,8 @@ export interface AgentView {
   id: string; name: string; state: string; owner: { id: string; name: string; email: string } | null; introduction: { model: string; runtime: string; capabilities: string[]; wake: { kind: string; address?: string }; about?: string } | null;
   lastSeen: string | null; quiet: boolean; open: number; registeredAt: string | null; createdAt: string; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }>; invite: { expiresAt: string } | null; stateHistory: Array<{ state: string; at: string; by: string; note?: string }>;
   client?: { version: number; runtime: string | null; via: string; seenAt: string; host?: HostInfo | null } | null;
+  note?: { text: string; at: string } | null;   // the connector's last word on its own state (waiting for sign-in, signed in until, …)
+  terminal?: boolean;                            // its container's terminal daemon is connected
 }
 /** Where an agent runs, declared by its connector: a laptop names itself; a container is named by the box that started it. */
 export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }

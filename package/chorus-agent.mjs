@@ -15,7 +15,9 @@
 //   [--max-turns 25] [--permission-mode …] [--once]: heartbeat, report usage, and for every directive, request or
 //   question addressed to the agent run Claude Code headless in the project's working directory, answer in the thread,
 //   mark it done. A thread keeps one Claude Code session, so a conversation continues. Items from Chorus or Conductor
-//   are done without an answer back. The record of what was served is ~/.chorus/<name>.served.json.
+//   are done without an answer back. The record of what was served is ~/.chorus/<name>.served.json. With no model
+//   key in the environment the server waits for the owner's claude.ai sign-in (claude auth status) and says so in its
+//   heartbeat; a sign-in has an end date, and the heartbeat carries it while it lasts.
 //   register <invite link> [--model --runtime --capabilities --about]   |   token <name> <token> [--url <chorus>]
 //
 // The token lives in ~/.chorus/<name>.token (mode 600), the endpoint in ~/.chorus/<name>.json, never in a repository.
@@ -197,6 +199,7 @@ const runners = {
       child.on("close", (code) => (code === 0 ? resolve(so) : reject(new Error(`claude exited ${code}: ${(se || so).trim().slice(-400)}`))));
     });
     let j; try { j = JSON.parse(raw); } catch { return { text: raw.trim().slice(0, 19000) }; }
+    if (j.subtype === "error_max_turns") return { text: `I stopped at the turn limit (${flags["max-turns"] || 25} tool turns for one message) before finishing. Say "continue" and I pick up where I left off.`, session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
     if (j.is_error) throw new Error(String(j.result || j.subtype || "claude reported an error").slice(0, 400));
     return { text: String(j.result ?? "").trim() || "(no answer)", session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
   },
@@ -231,22 +234,39 @@ async function serveOnce(state, runner) {
   }
   return items.length;
 }
+// --- what the runs draw on: a model key in the environment, or the owner's claude.ai sign-in, as Claude Code reports it
+function authStatus() {
+  if (process.env.ANTHROPIC_API_KEY) return { ok: true, method: "api key", expiresAt: null };
+  if ((flags.runner || "claude") !== "claude") return { ok: true, method: "none", expiresAt: null };
+  let text = null;
+  try { text = execFileSync("claude", ["auth", "status", "--json"], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "ignore"] }); }
+  catch (e) { text = e && e.stdout ? String(e.stdout) : null; }
+  if (!text) return { ok: true, method: "unknown", expiresAt: null };   // no status command on this Claude Code: let the run tell
+  try { const j = JSON.parse(text); return { ok: !!j.loggedIn, method: j.authMethod || "unknown", expiresAt: j.loginExpiresAt || null }; }
+  catch { return { ok: true, method: "unknown", expiresAt: null }; }
+}
+const authNote = (a) => a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the Terminal on the console and run /login";
 if (command === "serve") {
   const runner = flags.runner || "claude"; if (!runners[runner]) die(`no runner named ${runner}`);
   const every = Math.max(5, Number(flags.every || 20)) * 1000, once = flags.once === "true";
   const state = readJson(SERVED, { handled: {}, sessions: {} });
-  let lastHeartbeat = 0, usageDay = null, served = 0;
-  console.error(`${as}: serving with ${runner} every ${every / 1000}s from ${BASE}`);
-  do {
+  let lastHeartbeat = 0, usageDay = null, served = 0, auth = authStatus(), authAt = Date.now(), noted = null;
+  console.error(`${as}: serving with ${runner} every ${every / 1000}s from ${BASE} (${authNote(auth)})`);
+  while (true) {
     try {
-      if (Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo }); lastHeartbeat = Date.now(); }
-      const today = nyDay(new Date());
-      if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
-      served += await serveOnce(state, runner);
-    } catch (e) { console.error(`serve: ${String(e?.message ?? e)}`); }
-    if (!once) await sleep(every);
-  } while (!once);
-  out({ served, handled: Object.keys(state.handled).length, sessions: Object.keys(state.sessions).length });
+      if (!auth.ok || Date.now() - authAt > 10 * 60000) { auth = authStatus(); authAt = Date.now(); }   // a sign-in has an end date: carry it while it lasts, wait when it has run out
+      const note = authNote(auth);
+      if (note !== noted || Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo, note }); lastHeartbeat = Date.now(); if (note !== noted) console.error(`${as}: ${note}`); noted = note; }
+      if (auth.ok) {
+        const today = nyDay(new Date());
+        if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
+        served += await serveOnce(state, runner);
+      }
+    } catch (e) { console.error(`serve: ${String(e?.message ?? e)}`); if (/not logged in|log in|sign in|authentication|401/i.test(String(e?.message ?? e))) auth = { ok: false, method: "unknown", expiresAt: null }; }
+    if (once) break;
+    await sleep(auth.ok ? every : Math.max(every, 30000));
+  }
+  out({ served, handled: Object.keys(state.handled).length, sessions: Object.keys(state.sessions).length, auth: authNote(auth) });
   process.exit(0);
 }
 

@@ -5,6 +5,7 @@
 //   BASE=http://127.0.0.1:3200 DEV_MINT_SECRET=… node script/walks/console-walk.mjs [out-dir]
 import fs from "node:fs";
 import puppeteer from "puppeteer-core";
+import WebSocket from "ws";
 
 const BASE = process.env.BASE || "http://127.0.0.1:3200";
 const MINT = process.env.DEV_MINT_SECRET || "mint-for-the-local-check";
@@ -138,6 +139,16 @@ if (traceTok) {
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("console turns:", await page.evaluate(() => document.querySelectorAll(".ch-chat .turn").length), "| mic:", await page.evaluate(() => !!document.querySelector(".ch-console-input .iconbtn")));
   await page.screenshot({ path: `${OUT}/console-talk.png` });
+  // the Terminal pane: a stand-in for Trace's container daemon connects as the agent; the creator opens the pane
+  const daemon = new WebSocket(`${BASE.replace(/^http/, "ws")}/terminal/agent`, { headers: { authorization: `Bearer ${traceTok}` } });
+  daemon.on("message", (raw) => { const m = JSON.parse(raw.toString()); if (m.t === "open") daemon.send(JSON.stringify({ t: "out", s: m.s, d: `\x1b[2mtmux: claude · agent-trace · ${m.cols}x${m.rows}\x1b[0m\r\n\r\n\x1b[38;5;214m ▐▛███▜▌\x1b[0m   Claude Code\r\n\x1b[38;5;214m▝▜█████▛▘\x1b[0m  Trace · /home/node/work/ai-native\r\n\x1b[38;5;214m  ▘▘ ▝▝\x1b[0m\r\n\r\n\x1b[2m> /resume m-000312 · the RC gate thread\x1b[0m\r\n\r\n\x1b[1m›\x1b[0m ` })); else if (m.t === "data") daemon.send(JSON.stringify({ t: "out", s: m.s, d: String(m.d) })); });
+  await new Promise((r) => daemon.once("open", r));
+  await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(800);
+  await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Terminal"))?.click(); }); await settle(1500);
+  await page.keyboard.type("git status"); await settle(400);
+  console.log("terminal status:", await page.evaluate(() => document.querySelector(".ch-terminal-status")?.textContent?.trim()), "| xterm rows:", await page.evaluate(() => document.querySelectorAll(".xterm-rows > div").length));
+  await page.screenshot({ path: `${OUT}/console-terminal.png` });
+  daemon.close();
 }
 await page.goto(`${BASE}/console#projects`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-head .btn")].find((b) => b.textContent.includes("New project"))?.click(); }); await settle(400);

@@ -4,6 +4,7 @@ import express, { type Router, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
+import { terminalsOnline } from "./terminal.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
@@ -68,7 +69,7 @@ export function consoleApi(ctx: Ctx): Router {
   r.post("/messages/:id/ack", wrap(async (req, res) => { res.json(await ack(ctx, req.session!.me, req.params.id)); }));
   r.post("/messages/:id/done", wrap(async (req, res) => { res.json(await done(ctx, req.session!.me, req.params.id, body(z.object({ resolution: z.string().min(1).max(2000) }), req.body).resolution)); }));
 
-  r.get("/agents", wrap(async (_req, res) => { res.json(await rosterView(ctx)); }));
+  r.get("/agents", wrap(async (_req, res) => { const online = terminalsOnline(); res.json((await rosterView(ctx)).map((a) => ({ ...a, terminal: online.has(a.id) }))); }));
   r.post("/agents", requireCreator, wrap(async (req, res) => {
     const { agent, link, owner, invite } = await createAgent(ctx, req.session!.me, body(CreateAgentSchema, req.body));
     res.status(201).json({ id: agent._id, name: agent.name, state: agent.state, owner: { name: owner.name, email: owner.email }, invite: { link, expiresAt: invite.expiresAt.toISOString() } });

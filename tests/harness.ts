@@ -3,6 +3,7 @@
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import type { AddressInfo } from "node:net";
 import { boot, type Booted } from "../src/boot.js";
+import { attachTerminal } from "../src/http/terminal.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -34,6 +35,7 @@ export async function startHarness(opts: { tickMs?: number } = {}): Promise<Harn
     conductor: { tickMs: opts.tickMs ?? 3600000, changeStream: true },
   });
   const server = await new Promise<import("node:http").Server>((resolve) => { const s = booted.app.listen(0, "127.0.0.1", () => resolve(s)); });
+  attachTerminal(server, booted.ctx);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   booted.ctx.config.PUBLIC_URL = base;
 

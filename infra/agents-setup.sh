@@ -16,6 +16,7 @@ ZONE="${ZONE:-us-east1-b}"
 CHORUS_URL="${CHORUS_URL:?set CHORUS_URL (the public Chorus endpoint)}"
 AGENTS="${AGENTS:?set AGENTS (comma-separated agent names)}"
 MACHINE="${MACHINE:-e2-small}"
+AUTH="${AUTH:-api-key}"   # api-key: the model key by secret name · login: the owner signs in to claude.ai from the Terminal on the console
 SA="chorus-agents@${PROJECT}.iam.gserviceaccount.com"
 IMAGE="${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/chorus/chorus-agent:latest}"
 slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g'; }
@@ -43,14 +44,15 @@ done
 
 say "instance: chorus-agents (${MACHINE}, COS; no inbound ports; one container per agent)"
 if gcloud compute instances describe chorus-agents --zone "$ZONE" --project "$PROJECT" >/dev/null 2>&1; then
-  gcloud compute instances add-metadata chorus-agents --zone "$ZONE" --project "$PROJECT" --metadata "^;^chorus-agents=${AGENTS};chorus-url=${CHORUS_URL};chorus-project=${PROJECT};chorus-agents-image=${IMAGE}" --metadata-from-file startup-script=infra/agents-boot.sh
+  gcloud compute instances add-metadata chorus-agents --zone "$ZONE" --project "$PROJECT" --metadata "^;^chorus-agents=${AGENTS};chorus-url=${CHORUS_URL};chorus-project=${PROJECT};chorus-agents-image=${IMAGE};chorus-agents-auth=${AUTH}" --metadata-from-file startup-script=infra/agents-boot.sh
   echo "  metadata updated; reset the instance to apply: gcloud compute instances reset chorus-agents --zone $ZONE --project $PROJECT"
 else
   gcloud compute instances create chorus-agents --zone "$ZONE" --project "$PROJECT" \
     --machine-type "$MACHINE" --image-family cos-stable --image-project cos-cloud --boot-disk-size 30GB \
     --service-account "$SA" --scopes cloud-platform --tags chorus-agents \
-    --metadata "^;^chorus-agents=${AGENTS};chorus-url=${CHORUS_URL};chorus-project=${PROJECT};chorus-agents-image=${IMAGE}" \
+    --metadata "^;^chorus-agents=${AGENTS};chorus-url=${CHORUS_URL};chorus-project=${PROJECT};chorus-agents-image=${IMAGE};chorus-agents-auth=${AUTH}" \
     --metadata-from-file startup-script=infra/agents-boot.sh
 fi
 echo
 echo "done. Logs: gcloud compute ssh chorus-agents --zone $ZONE --project $PROJECT -- sudo docker logs -f agent-$(slug "${NAMES[0]}")"
+echo "the agents' disk, so the homes survive a rebuilt box: PROJECT=$PROJECT infra/agents-disk.sh"

@@ -227,7 +227,7 @@ export async function declareClient(ctx: Ctx, agent: AgentDoc, client: { version
 }
 
 export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string): Promise<{ open: Array<{ project: string; open: number }> }> {
-  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { lastSeen: ctx.now() } });
+  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { lastSeen: ctx.now(), ...(note ? { note: { text: note.slice(0, 200), at: ctx.now() } } : {}) } });
   if (note) ctx.log.info({ agent: agent.name, note }, "heartbeat");
   const projects = await projectsOf(ctx, ref(agent));
   const open = [];
@@ -338,6 +338,7 @@ export async function rosterView(ctx: Ctx) {
     const pendingInvite = await ctx.store.invites.findOne({ agentId: a._id, usedAt: null, cancelledAt: null });
     out.push({ id: a._id, name: a.name, state: a.state, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, introduction: a.introduction, lastSeen: a.lastSeen?.toISOString() ?? null, quiet, open, registeredAt: a.registeredAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(),
       client: a.client ? { version: a.client.version, runtime: a.client.runtime ?? null, via: a.client.via, seenAt: a.client.seenAt.toISOString(), host: effectiveHost(a.client) } : null,
+      note: a.note ? { text: a.note.text, at: a.note.at.toISOString() } : null,
       projects: projects.map((p) => ({ id: p._id, name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "", onboarding: onboardingState(ms.find((m) => m.projectId === p._id)) })),
       invite: pendingInvite ? { expiresAt: pendingInvite.expiresAt.toISOString() } : null, stateHistory: a.stateHistory.map((h) => ({ ...h, at: h.at.toISOString() })) });
   }

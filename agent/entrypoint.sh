@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # The agent container's start: resolve the secrets by name, store the token, wire the connector into Claude Code,
-# map the working directories, then serve. Nothing secret is written to a log.
+# write the agent's settings once, start the terminal daemon, then serve. Nothing secret is written to a log.
 #
-# Environment: AGENT_NAME, CHORUS_URL; CHORUS_TOKEN or CHORUS_TOKEN_SECRET_NAME; ANTHROPIC_API_KEY or
-# ANTHROPIC_API_KEY_SECRET_NAME; GCP_PROJECT (for the secret names); optional PROJECTS_JSON (a map of working
-# directories to projects), CHORUS_RUNNER (claude), CHORUS_EVERY (20), CHORUS_ALLOWED_TOOLS, CHORUS_MAX_TURNS, CHORUS_MODEL.
+# Environment: AGENT_NAME, CHORUS_URL; CHORUS_TOKEN or CHORUS_TOKEN_SECRET_NAME; the model key as ANTHROPIC_API_KEY or
+# ANTHROPIC_API_KEY_SECRET_NAME, or CHORUS_AUTH=login for no key at all (the owner signs in to claude.ai from the
+# Terminal on the console and every run draws on that seat; the server waits for the sign-in and says so);
+# GCP_PROJECT (for the secret names); optional PROJECTS_JSON (a map of working directories to projects),
+# CHORUS_RUNNER (claude), CHORUS_EVERY (20), CHORUS_ALLOWED_TOOLS, CHORUS_MAX_TURNS, CHORUS_MODEL.
+# /home/node is the agent's home on the agents' disk: memory, transcripts, settings, repositories, scratch, sign-in.
 set -euo pipefail
 : "${AGENT_NAME:?AGENT_NAME is required}" "${CHORUS_URL:?CHORUS_URL is required}"
+OPT="${CHORUS_OPT:-/opt/chorus}"
 
 # a secret by name through the metadata server's token (on Google Cloud); the value never touches the disk
 secret() {
@@ -16,6 +20,7 @@ secret() {
   printf '%s' "$value"
 }
 if [[ -z "${CHORUS_TOKEN:-}" && -n "${CHORUS_TOKEN_SECRET_NAME:-}" ]]; then CHORUS_TOKEN=$(secret "$CHORUS_TOKEN_SECRET_NAME"); fi
+if [[ "${CHORUS_AUTH:-}" == "login" ]]; then unset ANTHROPIC_API_KEY ANTHROPIC_API_KEY_SECRET_NAME; fi   # a key would outrank the sign-in
 if [[ -z "${ANTHROPIC_API_KEY:-}" && -n "${ANTHROPIC_API_KEY_SECRET_NAME:-}" ]]; then export ANTHROPIC_API_KEY; ANTHROPIC_API_KEY=$(secret "$ANTHROPIC_API_KEY_SECRET_NAME"); fi
 : "${CHORUS_TOKEN:?CHORUS_TOKEN or CHORUS_TOKEN_SECRET_NAME is required}"
 
@@ -31,15 +36,32 @@ git config --global user.name "$AGENT_NAME"
 git config --global user.email "${AGENT_EMAIL:-${AGENT_NAME// /-}@agents.chorus.invalid}"
 git config --global init.defaultBranch main
 
-node "$HOME/.chorus/chorus-agent.mjs" token "$AGENT_NAME" "$CHORUS_TOKEN" --url "$CHORUS_URL" >/dev/null
+# the agent's settings, written once: after that the files on the disk are the truth (edit them from the Terminal)
+mkdir -p "$HOME/.claude" "$HOME/work"
+if [[ ! -f "$HOME/.claude/settings.json" ]]; then cat > "$HOME/.claude/settings.json" <<'JSON'
+{
+  "cleanupPeriodDays": 3650,
+  "permissions": {
+    "allow": ["Read", "Glob", "Grep", "Edit", "Write", "WebFetch", "Bash(git *)", "Bash(npm *)", "Bash(node *)", "Bash(ls *)", "Bash(cat *)", "Bash(pwd)", "mcp__chorus__*"]
+  }
+}
+JSON
+fi
+if [[ ! -f "$HOME/.tmux.conf" ]]; then printf '%s\n' 'set -g status off' 'set -g window-size latest' 'set -g history-limit 20000' 'set -g default-terminal "xterm-256color"' 'set -sg escape-time 10' > "$HOME/.tmux.conf"; fi
+
+node "$OPT/chorus-agent.mjs" token "$AGENT_NAME" "$CHORUS_TOKEN" --url "$CHORUS_URL" >/dev/null
 slug=$(printf '%s' "$AGENT_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g')
 claude mcp remove -s user chorus >/dev/null 2>&1 || true
 claude mcp add -s user --transport http chorus "${CHORUS_URL}/mcp" --header "Authorization: Bearer ${CHORUS_TOKEN}" --header "X-Chorus-Client: 1" >/dev/null 2>&1 || echo "could not add the connector to Claude Code; the tools are still reachable through the command line" >&2
 unset CHORUS_TOKEN
 if [[ -n "${PROJECTS_JSON:-}" ]]; then printf '%s\n' "$PROJECTS_JSON" > "$HOME/.chorus/projects.json"; fi
 
-echo "${AGENT_NAME}: starting the agent server against ${CHORUS_URL} (token ${slug}.token, runner ${CHORUS_RUNNER:-claude})"
-exec node "$HOME/.chorus/chorus-agent.mjs" --as "$AGENT_NAME" serve \
+# the terminal daemon: connects outward to Chorus as this agent and, when the owner opens the Terminal on the console,
+# attaches the tmux session where an interactive Claude Code runs here; restarted if it ever stops
+( while true; do node "$OPT/terminal.mjs"; sleep 5; done ) &
+
+echo "${AGENT_NAME}: starting the agent server against ${CHORUS_URL} (token ${slug}.token, runner ${CHORUS_RUNNER:-claude}, auth ${CHORUS_AUTH:-api-key})"
+exec node "$OPT/chorus-agent.mjs" --as "$AGENT_NAME" serve \
   --runner "${CHORUS_RUNNER:-claude}" --every "${CHORUS_EVERY:-20}" --max-turns "${CHORUS_MAX_TURNS:-25}" \
   --allowed "${CHORUS_ALLOWED_TOOLS:-Read,Grep,Glob,WebFetch,mcp__chorus__inbox,mcp__chorus__send,mcp__chorus__ack,mcp__chorus__done,mcp__chorus__thread,mcp__chorus__directory,mcp__chorus__policy,mcp__chorus__brief,mcp__chorus__shelf,mcp__chorus__usage,mcp__chorus__heartbeat}" \
   ${CHORUS_MODEL:+--model "$CHORUS_MODEL"}

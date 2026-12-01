@@ -1,7 +1,9 @@
 #!/bin/bash
-# Startup script for the agents box (Container-Optimized OS): pull the agent image and run one container per agent
-# named in the instance metadata. Each container resolves its own secrets by name with the box's service account;
-# nothing secret passes through this script or the docker command line. Re-run on every boot and reset.
+# Startup script for the agents box (Container-Optimized OS): mount the agents' disk, pull the agent image and run one
+# container per agent named in the instance metadata, each with its home on the disk. A laptop in the cloud: the
+# agent's memory, transcripts, repositories, scratch and sign-in persist across restarts, image rolls and a rebuilt
+# box. Each container resolves its own secrets by name with the box's service account; nothing secret passes through
+# this script or the docker command line. Re-run on every boot and reset.
 set -euo pipefail
 md() { curl -sf -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1"; }
 IMAGE=$(md chorus-agents-image)
@@ -9,6 +11,20 @@ AGENTS=$(md chorus-agents)
 URL=$(md chorus-url)
 PROJECT=$(md chorus-project)
 PROJECTS_JSON=$(md chorus-agents-projects || true)
+AUTH=$(md chorus-agents-auth || true); AUTH=${AUTH:-api-key}   # api-key: the model key by secret name · login: the owner signs in to claude.ai from the Terminal on the console
+
+# the agents' disk (infra/agents-disk.sh attaches it as chorus-data): formatted on first use, mounted at /mnt/disks/chorus
+DEV=/dev/disk/by-id/google-chorus-data
+if [ -e "$DEV" ]; then
+  if ! blkid -s TYPE -o value "$DEV" >/dev/null 2>&1; then mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0,discard "$DEV"; echo "formatted the agents' disk"; fi
+  mkdir -p /mnt/disks/chorus
+  mountpoint -q /mnt/disks/chorus || mount -o discard,defaults "$DEV" /mnt/disks/chorus
+  DATA=/mnt/disks/chorus/agents
+else
+  echo "no agents' disk is attached (infra/agents-disk.sh); the homes live on the boot disk and do not survive a rebuilt box" >&2
+  DATA=/var/chorus/agents
+fi
+mkdir -p "$DATA"
 
 mkdir -p /var/chorus/docker
 export DOCKER_CONFIG=/var/chorus/docker   # /root is read-only on COS
@@ -22,14 +38,23 @@ IFS=',' read -ra NAMES <<< "$AGENTS"
 for name in "${NAMES[@]}"; do
   name=$(echo "$name" | sed -E 's/^ +| +$//g'); [ -n "$name" ] || continue
   slug=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g')
-  mkdir -p "/var/chorus/agents/${slug}/claude" "/var/chorus/agents/${slug}/work"; chown -R 1000:1000 "/var/chorus/agents/${slug}"
+  HOME_DIR="$DATA/${slug}/home"
+  if [ ! -d "$HOME_DIR" ]; then   # the first boot on this layout: carry over the split folders an earlier boot script kept on the boot disk
+    mkdir -p "$HOME_DIR"
+    if [ -d "/var/chorus/agents/${slug}/claude" ]; then cp -a "/var/chorus/agents/${slug}/claude" "$HOME_DIR/.claude"; fi
+    if [ -d "/var/chorus/agents/${slug}/work" ]; then cp -a "/var/chorus/agents/${slug}/work" "$HOME_DIR/work"; fi
+    mkdir -p "$HOME_DIR/.claude" "$HOME_DIR/work"
+    chown -R 1000:1000 "$DATA/${slug}"
+  fi
   docker rm -f "agent-${slug}" >/dev/null 2>&1 || true
+  KEY=(-e ANTHROPIC_API_KEY_SECRET_NAME=chorus-agents-anthropic-api-key)
+  [ "$AUTH" = "login" ] && KEY=(-e CHORUS_AUTH=login)
   docker run -d --name "agent-${slug}" --restart unless-stopped --log-driver json-file --log-opt max-size=20m --log-opt max-file=5 \
-    -v "/var/chorus/agents/${slug}/claude:/home/node/.claude" -v "/var/chorus/agents/${slug}/work:/home/node/work" \
+    -v "$HOME_DIR:/home/node" \
     -e AGENT_NAME="$name" -e CHORUS_URL="$URL" -e GCP_PROJECT="$PROJECT" \
-    -e CHORUS_TOKEN_SECRET_NAME="chorus-agent-${slug}-token" -e ANTHROPIC_API_KEY_SECRET_NAME=chorus-agents-anthropic-api-key \
+    -e CHORUS_TOKEN_SECRET_NAME="chorus-agent-${slug}-token" "${KEY[@]}" \
     -e CHORUS_HOST_CONTAINER="agent-${slug}" -e CHORUS_HOST_IMAGE="${IMAGE##*/}" \
     ${PROJECTS_JSON:+-e PROJECTS_JSON="$PROJECTS_JSON"} \
     "$IMAGE"
-  echo "started agent-${slug}"
+  echo "started agent-${slug} (home ${HOME_DIR}, auth ${AUTH})"
 done

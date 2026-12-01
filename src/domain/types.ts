@@ -40,6 +40,7 @@ export interface AgentDoc {
   createdAt: Date;
   registeredAt: Date | null;
   client?: ClientInfo | null;     // the connector version the agent declared, and how
+  note?: { text: string; at: Date } | null;   // the connector's last word on its own state, from a heartbeat: waiting for sign-in, signed in until, …
   connectorNoticedDay?: string | null;
   usageNudgedDay?: string | null;
   stateHistory: Array<{ state: AgentState; at: Date; by: string; note?: string }>;
