@@ -11,7 +11,7 @@ AGENTS=$(md chorus-agents)
 URL=$(md chorus-url)
 PROJECT=$(md chorus-project)
 PROJECTS_JSON=$(md chorus-agents-projects || true)
-AUTH=$(md chorus-agents-auth || true); AUTH=${AUTH:-api-key}   # api-key: the model key by secret name · login: the owner signs in to claude.ai from the Terminal on the console
+AUTH=$(md chorus-agents-auth || true); AUTH=${AUTH:-api-key}   # api-key: the model key by secret name · token: the owner's one-year claude.ai sign-in token by secret name (claude setup-token) · login: the owner signs in from the Terminal on the console
 
 # the agents' disk (infra/agents-disk.sh attaches it as chorus-data): formatted on first use, mounted at /mnt/disks/chorus
 DEV=/dev/disk/by-id/google-chorus-data
@@ -49,6 +49,7 @@ for name in "${NAMES[@]}"; do
   docker rm -f "agent-${slug}" >/dev/null 2>&1 || true
   KEY=(-e ANTHROPIC_API_KEY_SECRET_NAME=chorus-agents-anthropic-api-key)
   [ "$AUTH" = "login" ] && KEY=(-e CHORUS_AUTH=login)
+  [ "$AUTH" = "token" ] && KEY=(-e CHORUS_AUTH=token -e CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME=chorus-agents-oauth-token)
   docker run -d --name "agent-${slug}" --restart unless-stopped --log-driver json-file --log-opt max-size=20m --log-opt max-file=5 \
     -v "$HOME_DIR:/home/node" \
     -e AGENT_NAME="$name" -e CHORUS_URL="$URL" -e GCP_PROJECT="$PROJECT" \

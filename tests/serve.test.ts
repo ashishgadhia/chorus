@@ -10,10 +10,10 @@ import path from "node:path";
 import { startHarness, type Harness, CREATOR } from "./harness.js";
 
 const run = promisify(execFile);
-let h: Harness; let creator: string; let home: string;
+let h: Harness; let creator: string; let home: string; let extraEnv: Record<string, string> = {};
 const pkg = path.resolve("package/chorus-agent.mjs");
 const agent = async (...args: string[]) => {
-  try { const { stdout, stderr } = await run(process.execPath, [pkg, ...args], { env: { HOME: home, CHORUS_URL: h.base, PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60000 }); return { ok: true, stdout, stderr }; }
+  try { const { stdout, stderr } = await run(process.execPath, [pkg, ...args], { env: { HOME: home, CHORUS_URL: h.base, PATH: "/usr/bin:/bin", ...extraEnv }, encoding: "utf8", timeout: 60000 }); return { ok: true, stdout, stderr }; }
   catch (e: any) { return { ok: false, stdout: String(e.stdout ?? ""), stderr: String(e.stderr ?? e.message) }; }
 };
 
@@ -63,5 +63,15 @@ describe("serve", () => {
     expect(thread.map((m: any) => m.kind)).toEqual(["question", "answer", "question", "answer"]);
     expect(thread[3].text).toBe("echo: And three plus three?");
     expect(follow.status).toBe(201);
+  });
+
+  it("a claude.ai sign-in token in the environment counts as signed in, and the report and the heartbeat note say so", async () => {
+    extraEnv = { CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-a-token-for-the-test" };
+    try {
+      const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "echo", "--no-usage")).stdout);
+      expect(r.auth).toBe("signed in (claude.ai token)");
+      const roster = (await h.api(creator, "GET", "/agents")).body.find((a: any) => a.name === "Canary");
+      expect(roster.note.text).toBe("signed in (claude.ai token)");
+    } finally { extraEnv = {}; }
   });
 });

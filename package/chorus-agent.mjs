@@ -223,7 +223,11 @@ async function serveOnce(state, runner) {
     const prompt = `${m.kind} ${m.id} from ${m.from} (${m.priority}):\n\n${m.text}${m.links?.length ? `\n\nLinks: ${m.links.join(" ")}` : ""}`;
     let outp;
     try { outp = await runners[runner]({ prompt, system, cwd: cwdFor(m.project), session: state.sessions[root] }); }
-    catch (e) { outp = { text: `I could not complete this: ${String(e?.message ?? e).slice(0, 300)}`, failed: true }; }
+    catch (e) {
+      const msg = String(e?.message ?? e);
+      if (/not logged in|log ?in|authentication|unauthori[sz]ed|invalid api key|oauth|\b401\b/i.test(msg)) { delete state.handled[m.id]; writeJson(SERVED, state, 0o600); throw Object.assign(new Error(`the sign-in was refused: ${msg.slice(0, 160)}`), { auth: true }); }   // not this item's doing: leave it for the pass after the sign-in is back
+      outp = { text: `I could not complete this: ${msg.slice(0, 300)}`, failed: true };
+    }
     if (outp.session) { state.sessions[root] = outp.session; }
     const text = (outp.text || "(no answer)").slice(0, 19000);
     let answerId = null; // the answer hangs off the thread's root, so the thread stays flat
@@ -235,8 +239,11 @@ async function serveOnce(state, runner) {
   return items.length;
 }
 // --- what the runs draw on: a model key in the environment, or the owner's claude.ai sign-in, as Claude Code reports it
+let authHoldUntil = 0, authHoldWhy = "";   // after the model API refuses the sign-in: wait before trying again, and say why
 function authStatus() {
+  if (Date.now() < authHoldUntil) return { ok: false, method: "held", expiresAt: null, why: authHoldWhy };
   if (process.env.ANTHROPIC_API_KEY) return { ok: true, method: "api key", expiresAt: null };
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return { ok: true, method: "claude.ai token", expiresAt: null };
   if ((flags.runner || "claude") !== "claude") return { ok: true, method: "none", expiresAt: null };
   let text = null;
   try { text = execFileSync("claude", ["auth", "status", "--json"], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "ignore"] }); }
@@ -245,7 +252,7 @@ function authStatus() {
   try { const j = JSON.parse(text); return { ok: !!j.loggedIn, method: j.authMethod || "unknown", expiresAt: j.loginExpiresAt || null }; }
   catch { return { ok: true, method: "unknown", expiresAt: null }; }
 }
-const authNote = (a) => a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the Terminal on the console and run /login";
+const authNote = (a) => a.why ? a.why : a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the Terminal on the console and run /login";
 if (command === "serve") {
   const runner = flags.runner || "claude"; if (!runners[runner]) die(`no runner named ${runner}`);
   const every = Math.max(5, Number(flags.every || 20)) * 1000, once = flags.once === "true";
@@ -262,7 +269,10 @@ if (command === "serve") {
         if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
         served += await serveOnce(state, runner);
       }
-    } catch (e) { console.error(`serve: ${String(e?.message ?? e)}`); if (/not logged in|log in|sign in|authentication|401/i.test(String(e?.message ?? e))) auth = { ok: false, method: "unknown", expiresAt: null }; }
+    } catch (e) {
+      console.error(`serve: ${String(e?.message ?? e)}`);
+      if (e?.auth) { authHoldUntil = Date.now() + 10 * 60000; authHoldWhy = `the model API refused the sign-in; trying again in 10 min (check the sign-in, or the token secret)`; auth = authStatus(); }
+    }
     if (once) break;
     await sleep(auth.ok ? every : Math.max(every, 30000));
   }

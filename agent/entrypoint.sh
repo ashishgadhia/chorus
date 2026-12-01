@@ -3,8 +3,10 @@
 # write the agent's settings once, start the terminal daemon, then serve. Nothing secret is written to a log.
 #
 # Environment: AGENT_NAME, CHORUS_URL; CHORUS_TOKEN or CHORUS_TOKEN_SECRET_NAME; the model key as ANTHROPIC_API_KEY or
-# ANTHROPIC_API_KEY_SECRET_NAME, or CHORUS_AUTH=login for no key at all (the owner signs in to claude.ai from the
-# Terminal on the console and every run draws on that seat; the server waits for the sign-in and says so);
+# ANTHROPIC_API_KEY_SECRET_NAME; or CHORUS_AUTH=token with CLAUDE_CODE_OAUTH_TOKEN or CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME,
+# the owner's one-year claude.ai sign-in token (claude setup-token), so every run draws on that seat with nothing to
+# sign in to here; or CHORUS_AUTH=login for no credential at all (the owner signs in to claude.ai from the Terminal
+# on the console; the server waits for the sign-in and says so);
 # GCP_PROJECT (for the secret names); optional PROJECTS_JSON (a map of working directories to projects),
 # CHORUS_RUNNER (claude), CHORUS_EVERY (20), CHORUS_ALLOWED_TOOLS, CHORUS_MAX_TURNS, CHORUS_MODEL.
 # /home/node is the agent's home on the agents' disk: memory, transcripts, settings, repositories, scratch, sign-in.
@@ -20,8 +22,9 @@ secret() {
   printf '%s' "$value"
 }
 if [[ -z "${CHORUS_TOKEN:-}" && -n "${CHORUS_TOKEN_SECRET_NAME:-}" ]]; then CHORUS_TOKEN=$(secret "$CHORUS_TOKEN_SECRET_NAME"); fi
-if [[ "${CHORUS_AUTH:-}" == "login" ]]; then unset ANTHROPIC_API_KEY ANTHROPIC_API_KEY_SECRET_NAME; fi   # a key would outrank the sign-in
+if [[ "${CHORUS_AUTH:-}" == "login" || "${CHORUS_AUTH:-}" == "token" ]]; then unset ANTHROPIC_API_KEY ANTHROPIC_API_KEY_SECRET_NAME; fi   # a key would outrank the sign-in
 if [[ -z "${ANTHROPIC_API_KEY:-}" && -n "${ANTHROPIC_API_KEY_SECRET_NAME:-}" ]]; then export ANTHROPIC_API_KEY; ANTHROPIC_API_KEY=$(secret "$ANTHROPIC_API_KEY_SECRET_NAME"); fi
+if [[ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -n "${CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME:-}" ]]; then export CLAUDE_CODE_OAUTH_TOKEN; CLAUDE_CODE_OAUTH_TOKEN=$(secret "$CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME"); fi   # the owner's one-year claude.ai sign-in, by name
 : "${CHORUS_TOKEN:?CHORUS_TOKEN or CHORUS_TOKEN_SECRET_NAME is required}"
 
 # where this container runs, for the roster and the topology: the box and zone from the metadata server when there is one

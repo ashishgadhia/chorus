@@ -5,7 +5,8 @@
 #   PROJECT=ai-tech-solutions-479919 CHORUS_URL=https://chorus.35-227-40-6.nip.io AGENTS="chorus-test-agent-1,chorus-test-agent-2" infra/agents-setup.sh
 #
 # Secrets, by name, values set by a person (never by this script):
-#   chorus-agents-anthropic-api-key                the model key the agents bill to
+#   chorus-agents-anthropic-api-key                the model key the agents bill to (AUTH=api-key)
+#   chorus-agents-oauth-token                      the owner's one-year claude.ai sign-in token, from claude setup-token (AUTH=token)
 #   chorus-agent-<slug>-token                      one per agent; infra/agent-token-secret.sh writes it from ~/.chorus
 # The IAM bindings may need to be run by a person with the right to grant them. The agent list holds commas, so the
 # metadata uses gcloud's alternate delimiter (^;^).
@@ -16,7 +17,7 @@ ZONE="${ZONE:-us-east1-b}"
 CHORUS_URL="${CHORUS_URL:?set CHORUS_URL (the public Chorus endpoint)}"
 AGENTS="${AGENTS:?set AGENTS (comma-separated agent names)}"
 MACHINE="${MACHINE:-e2-small}"
-AUTH="${AUTH:-api-key}"   # api-key: the model key by secret name · login: the owner signs in to claude.ai from the Terminal on the console
+AUTH="${AUTH:-api-key}"   # api-key: the model key by secret name · token: the owner's one-year claude.ai sign-in token by secret name · login: the owner signs in from the Terminal on the console
 SA="chorus-agents@${PROJECT}.iam.gserviceaccount.com"
 IMAGE="${IMAGE:-${REGION}-docker.pkg.dev/${PROJECT}/chorus/chorus-agent:latest}"
 slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g'; }
@@ -31,7 +32,7 @@ done
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role roles/artifactregistry.reader --condition=None >/dev/null
 
 say "secrets (access granted by name; values are a person's)"
-SECRETS=(chorus-agents-anthropic-api-key)
+SECRETS=(chorus-agents-anthropic-api-key chorus-agents-oauth-token)
 IFS=',' read -ra NAMES <<< "$AGENTS"
 for n in "${NAMES[@]}"; do SECRETS+=("chorus-agent-$(slug "$n")-token"); done
 for s in "${SECRETS[@]}"; do
