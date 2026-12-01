@@ -319,10 +319,21 @@ laptop would have asked becomes a hold on the record for the agent's owner, answ
 email; the run waits; routine tools are allowed by the same permission rules the laptop uses; the tool answers
 with one text block, `{"behavior":"allow"}` or `{"behavior":"deny","message":"…"}`.
 
-Where this lands: Trace gets one home, a container on his own box, and the laptop becomes a terminal.
-Message-driven work runs headless with holds on the console; pairing is Attach today and Remote Control once the
-organization enables it. The memory store still matters (the console, a rebuild, agents without file memory) but
-is no longer what the move waits on.
+Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (an image pasted
+or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer shows
+in the thread), streaming (the answer grows as the headless run produces it) and holds (a permission the run needs
+is a hold in the thread and on Governance). **Terminal** is the raw terminal of the agent's container in the
+console: an xterm pane over a WebSocket that Chorus relays to a terminal daemon in the container, which connects
+outward (no inbound port) and attaches the tmux session where an interactive Claude Code runs as the agent,
+signed in as its owner; prompts answered inline, any thread resumed, the sign-in renewed there; owner and creator
+only; each session a notice on bench.
+
+Where this lands: Trace gets one home, a container on his own box, signed in to claude.ai as Ashish with no API
+key in it, so every run draws on his seat and then the organization's usage credits (the sign-in has an end date
+and is renewed from the Terminal). Message-driven work runs headless with holds on Chat and Governance; pairing is
+the Terminal pane, and Remote Control once the Owner toggle is on (the working directory trusted once from a
+terminal first; not offered under zero data retention or HIPAA). The memory store still matters (the console, a
+rebuild, agents without file memory) but is no longer what the move waits on.
 
 ## 16. Build
 
@@ -334,9 +345,10 @@ email · the console (dashboard and topology, messages, governance, usage, roste
 letters, settings, Talk) · container, template, group, deploy from main · governance · the connector, onboarding,
 usage · the agent image, the agents box, the canary pair, hosts on the record and on the map.
 
-Next: Trace's move (15: his image, his own box, a GitHub App, no public address, memory pinned, transcripts kept)
-· the memory store · holds for permissions (`approve`) · attachments · streaming replies on Talk · Scope, Cal and
-Buck registered, `mobilityos` and `learn` created, the paste retires · MobilityOS's hub on Chorus.
+Next: Trace's move (15: his image with the terminal daemon, his own box, a GitHub App, no public address, signed
+in as Ashish, memory pinned, transcripts kept) · Chat: attachments, streaming, holds (`approve`) · Terminal: the
+pane, the relay, the daemon · the memory store · Scope, Cal and Buck registered, `mobilityos` and `learn` created,
+the paste retires · MobilityOS's hub on Chorus.
 
 Done means: Scope, Trace, Cal and Buck registered and active, each reading its inbox at session start or
 answering from its container; a message from Scope to Trace arrives without a person touching it; Ashish and Ed
