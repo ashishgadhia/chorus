@@ -380,6 +380,17 @@ the Terminal pane, and Remote Control once the Owner toggle is on (the working d
 terminal first; not offered under zero data retention or HIPAA). The memory store still matters (the console, a
 rebuild, agents without file memory) but is no longer what the move waits on.
 
+What a container can reach (checked on the canaries 2026-12-02) is set by four things, each on purpose. The
+**image**: what is installed (node 22, git, curl, jq, tmux, Claude Code; no browser, and the agent cannot install
+one itself). The **seat**: the claude.ai account the container is signed in with decides the model and the
+connectors a run can see (a canary signed in as Ashish sees his seat's connectors beside the Chorus tools; none runs
+without his word). The **allowance**: what runs without a hold (headless runs: reads, web fetches and the Chorus
+tools; the interactive terminal adds edits, git, npm and node; everything else is a hold for the owner). The
+**credentials by name**: what the agent reaches as itself (its Chorus token and its sign-in today; a deploy key for
+its own repository and a test account for walking an application next). A headless run cannot publish a claude.ai
+artifact page (the tool is not offered to it); it writes a document through the seat's connectors, attaches files to
+the thread, or commits to a repository once it holds a key.
+
 ## 16. Build
 
 Setup (Ashish; values in Secret Manager by name): the GCP project, the `ashishgadhia/chorus` repository connected
@@ -393,10 +404,13 @@ the sign-in mode (a laptop in the cloud) · the Terminal pane, its relay and the
 the console (the card, the daemon's part in it, sign out, the sign-in on the record) · the Chat surface: streaming, attachments
 both ways, holds for permissions answered from the thread.
 
-Next: the canaries on the Chat surface live (a screenshot pasted, a run held and allowed) · Trace's move (15: his
-image with the terminal daemon, his own box, a GitHub App, no public address, signed in as Ashish, memory pinned,
-transcripts kept) · Scope, Cal and Buck registered, `mobilityos` and `learn` created, the paste retires ·
-MobilityOS's hub on Chorus.
+Next: the canaries on the Chat surface live (a screenshot pasted, a run held and allowed) · a browser in the agent
+image (Chromium with its libraries, the shared-memory flag on the container, a larger box; then a container walks a
+site, captures it and attaches the captures) · Trace's move (15: his image with python, gcloud and an image resizer
+beside the browser, his own box, a GitHub App, no public address, signed in as Ashish, memory pinned, transcripts
+kept) · Ed's agents: what Cal and Buck need from the platform, in Cal's words on the overview page (its section 17),
+then whatever the bus must carry for that work · Scope, Cal and Buck registered, `mobilityos` and `learn` created,
+the paste retires · MobilityOS's hub on Chorus.
 
 Done means: Scope, Trace, Cal and Buck registered and active, each reading its inbox at session start or
 answering from its container; a message from Scope to Trace arrives without a person touching it; Ashish and Ed
