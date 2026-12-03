@@ -37,7 +37,7 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
       let m: any; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === "frame") { if (img.current) img.current.src = `data:image/jpeg;base64,${m.data}`; setFrame((f) => f && f.w === m.w && f.h === m.h ? f : { w: m.w, h: m.h }); setState((s) => s === "open" ? s : "open"); }
       else if (m.t === "status") { setState(m.state); setText(m.text); if (m.browser) { setStatus(m.browser); if (document.activeElement?.id !== "browser-url") setUrl(shown(m.browser.url)); } if (typeof m.controls === "boolean") setControls(m.controls); if (m.state === "stopped" || m.state === "offline") setFrame(null); }
-      else if (m.t === "info") { if (typeof m.url === "string") { setStatus((s) => ({ ...(s ?? { running: true, url: null, title: null }), url: m.url, title: m.title ?? "" })); if (document.activeElement?.id !== "browser-url") setUrl(shown(m.url)); } if (m.text) setNote(m.text); }
+      else if (m.t === "info") { if (typeof m.url === "string") { setStatus((s) => ({ ...(s ?? { running: true, url: null, title: null }), url: m.url, title: m.title ?? "" })); if (document.activeElement?.id !== "browser-url") setUrl(shown(m.url)); } if (m.text) { setNote(m.text); setState((s) => s === "starting" ? "stopped" : s); } }
       else if (m.t === "controls") { setControls(!!m.controls); if (m.text) setNote(m.text); }
     };
     ws.onclose = (e) => { setState((s) => s === "offline" || s === "closed" ? s : "closed"); setText(e.reason || "Disconnected."); setControls(false); };
@@ -73,7 +73,7 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
         {(state === "closed") && <button className="link small" onClick={() => setGen((g) => g + 1)}>Reconnect</button>}
       </div>
       <div className="ch-browser-bar">
-        <form onSubmit={go}><input id="browser-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={running ? "address, then Go" : "address to open, then Start"} aria-label="Address" disabled={!online} spellCheck={false} /><button className="btn small" type="submit" disabled={!online || !url.trim()}>{running ? "Go" : "Start"}</button></form>
+        <form onSubmit={go}><input id="browser-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={running ? "address, then Go" : "address to open, then Start"} aria-label="Address" disabled={!online} spellCheck={false} />{running && <button className="btn small" type="submit" disabled={!url.trim()}>Go</button>}</form>
         {running
           ? <button className="btn small" id="browser-stop" onClick={() => sendRef.current({ t: "stop" })} disabled={!online} title="Stop the browser and clear its profile, with every sign-in made in it"><Icon name="pause" size={12} />Stop</button>
           : <button className="btn small" id="browser-start" onClick={() => { setState("starting"); setText("Starting…"); sendRef.current({ t: "start", ...(url.trim() ? { url: url.trim() } : {}) }); }} disabled={!online || state === "starting"} title="Start Chromium in the container"><Icon name="play" size={12} />Start</button>}

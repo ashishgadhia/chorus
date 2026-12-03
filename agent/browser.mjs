@@ -60,6 +60,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
   async function start({ url } = {}) {
     if (await version()) { if (url) await navigate(url); return status(); }
     if (!fs.existsSync(chrome)) throw new Error(`no browser at ${chrome}: the image needs Chromium`);
+    fs.rmSync(profile, { recursive: true, force: true });   // a start is a fresh profile: nothing of an earlier browser, and no lock left by one the box lost
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
     const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || startPage(name)];
     const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home } });
@@ -69,7 +70,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     c.on("exit", (code) => { log(`browser exited (${code})`); if (child === c) child = null; void drop(); });
     for (let i = 0; i < 60; i++) {
       if (await version()) { log(`browser started on ${port}`); return status(); }
-      if (child !== c) throw new Error(`the browser did not start: ${err.trim().split("\n").pop() || "no output"}`);
+      if (child !== c) throw new Error(`the browser did not start: ${err.trim().split("\n").filter((l) => !/zygote|Broken pipe/.test(l)).pop() || err.trim().split("\n").pop() || "no output"}`);
       await sleep(250);
     }
     try { c.kill("SIGKILL"); } catch { /* gone */ }

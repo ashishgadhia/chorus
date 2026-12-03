@@ -159,7 +159,11 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
     if (m.t === "give") { give(b, ""); return; }
     if (m.t === "input") { if (!b.controls) return; b.lastInput = Date.now(); send(d.ws, { t: "browser", op: "input", ev: m.ev ?? {} }); return; }
     if (m.t === "navigate") { if (!b.controls) { send(b.ws, { t: "info", text: "Take the controls to navigate." }); return; } b.lastInput = Date.now(); const st = answer(await ask(b.agent._id, "browser", "navigate", { url: String(m.url ?? "").slice(0, 2000) }, 45000)); send(b.ws, { t: "status", state: "open", text: `${b.agent.name}'s browser`, browser: st, controls: b.controls }); return; }
-    if (m.t === "start") { const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "start", { ...(m.url ? { url: String(m.url).slice(0, 2000) } : {}) }, 45000)); void notice(`${b.person.name} started ${b.agent.name}'s browser.`); send(b.ws, { t: "status", state: st.running ? "starting" : "stopped", text: st.running ? "Started; opening the view…" : "It did not start.", browser: st, controls: b.controls }); if (st.running) await watchFor(b); return; }
+    if (m.t === "start") {
+      let st: BrowserStatus;
+      try { st = answer(await ask(b.agent._id, "browser", "start", { ...(m.url ? { url: String(m.url).slice(0, 2000) } : {}) }, 45000)); }
+      catch (e) { send(b.ws, { t: "status", state: "stopped", text: (e as Error).message, controls: b.controls }); return; }
+      void notice(`${b.person.name} started ${b.agent.name}'s browser.`); send(b.ws, { t: "status", state: st.running ? "starting" : "stopped", text: st.running ? "Started; opening the view…" : "It did not start.", browser: st, controls: b.controls }); if (st.running) await watchFor(b); return; }
     if (m.t === "stop") { give(b, "the browser was stopped"); const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "stop", {}, 30000)); b.watching = false; void notice(`${b.person.name} stopped ${b.agent.name}'s browser; its profile was cleared.`); send(b.ws, { t: "status", state: "stopped", text: `${b.agent.name}'s browser is stopped and its profile cleared.`, browser: st, controls: false }); return; }
     if (m.t === "status") { const st = answer(await ask(b.agent._id, "browser", "status", {}, 15000)); send(b.ws, { t: "status", state: st.running ? (b.watching ? "open" : "idle") : "stopped", text: st.running ? `${b.agent.name}'s browser` : `${b.agent.name}'s browser is not running.`, browser: st, controls: b.controls }); }
   }
