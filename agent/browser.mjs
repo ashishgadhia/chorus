@@ -1,0 +1,149 @@
+// The agent's browser, on the console. Chromium runs headless inside the container (no display, no desktop); the
+// daemon starts it on a local debugging port, and when the owner opens the Browser tab the daemon streams the page as
+// frames and injects the owner's clicks and keys, through Chrome's own DevTools protocol. The agent's scripts use
+// the same browser by connecting to the port (puppeteer.connect({ browserURL: "http://127.0.0.1:9222" })), so a page
+// the owner signed in to is the page the agent continues on. The profile lives in a hidden folder of the home and is
+// wiped when the browser is stopped, so a sign-in made here is short-lived and visible: starting, stopping and
+// taking the controls are notices on bench, posted by Chorus.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn, execFile } from "node:child_process";
+
+export const DEFAULT_PORT = 9222;
+export const VIEW = { w: 1280, h: 800 };
+const BUTTONS = { 0: "left", 1: "middle", 2: "right", left: "left", middle: "middle", right: "right" };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** One input event from the console applied to a page: mouse moves, presses and wheels, keys down and up, or a run of text. */
+export async function applyInput(page, ev) {
+  const x = Number(ev.x) || 0, y = Number(ev.y) || 0;
+  switch (ev.type) {
+    case "move": return page.mouse.move(x, y);
+    case "down": await page.mouse.move(x, y); return page.mouse.down({ button: BUTTONS[ev.button] ?? "left", clickCount: Number(ev.clicks) || 1 });
+    case "up": return page.mouse.up({ button: BUTTONS[ev.button] ?? "left", clickCount: Number(ev.clicks) || 1 });
+    case "wheel": await page.mouse.move(x, y); return page.mouse.wheel({ deltaX: Number(ev.dx) || 0, deltaY: Number(ev.dy) || 0 });
+    case "keydown": case "keyup": {
+      const key = String(ev.key ?? "");
+      if (!key || key === "Unidentified" || key === "Dead" || key === "Process") return;
+      try { return ev.type === "keydown" ? await page.keyboard.down(key) : await page.keyboard.up(key); }
+      catch (e) { if (ev.type === "keydown" && key.length === 1) return page.keyboard.sendCharacter(key); throw e; }   // a character outside the US layout is inserted as text
+    }
+    case "text": return page.keyboard.type(String(ev.text ?? "").slice(0, 4000));
+    default: return;
+  }
+}
+
+/** The browser of one container: its lifecycle, one screencast fanned out to the watchers, the owner's input. */
+export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome = process.env.CHROME_PATH || "/usr/bin/chromium", log = () => {} } = {}) {
+  const profile = path.join(home, ".browser", "profile");
+  let child = null;      // the Chromium this daemon launched
+  let conn = null;       // { browser, page, cdp, watchers: Map<sid, send>, w, h }
+  let puppeteer = null;
+  const pptr = async () => { if (!puppeteer) puppeteer = (await import("puppeteer-core")).default; return puppeteer; };
+  const get = async (p) => { try { const r = await fetch(`http://127.0.0.1:${port}${p}`, { signal: AbortSignal.timeout(1500) }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const version = () => get("/json/version");
+  const pages = async () => ((await get("/json/list")) ?? []).filter((t) => t.type === "page" && !String(t.url).startsWith("devtools://"));
+
+  async function status() {
+    const v = await version();
+    let url = null, title = null;
+    if (conn?.page) { try { url = conn.page.url(); title = await conn.page.title(); } catch { /* gone */ } }
+    else if (v) { const p = (await pages()).at(-1); if (p) { url = p.url; title = p.title; } }
+    return { running: !!v, ours: !!child, url, title, watchers: conn ? conn.watchers.size : 0, chrome: v?.Browser ?? null };
+  }
+
+  async function start({ url } = {}) {
+    if (await version()) { if (url) await navigate(url); return status(); }
+    if (!fs.existsSync(chrome)) throw new Error(`no browser at ${chrome}: the image needs Chromium`);
+    fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+    const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || "about:blank"];
+    const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home } });
+    child = c;
+    let err = "";
+    c.stderr.on("data", (d) => { err = (err + d).slice(-4000); });
+    c.on("exit", (code) => { log(`browser exited (${code})`); if (child === c) child = null; void drop(); });
+    for (let i = 0; i < 60; i++) {
+      if (await version()) { log(`browser started on ${port}`); return status(); }
+      if (child !== c) throw new Error(`the browser did not start: ${err.trim().split("\n").pop() || "no output"}`);
+      await sleep(250);
+    }
+    try { c.kill("SIGKILL"); } catch { /* gone */ }
+    throw new Error("the browser did not answer on its port in 15 s");
+  }
+
+  async function stop() {
+    await drop();
+    const c = child;
+    if (c) { child = null; try { c.kill("SIGTERM"); } catch { /* gone */ } await new Promise((r) => { const t = setTimeout(() => { try { c.kill("SIGKILL"); } catch { /* gone */ } r(); }, 5000); c.once("exit", () => { clearTimeout(t); r(); }); }); }
+    else if (await version()) { await new Promise((r) => execFile("pkill", ["-f", `--remote-debugging-port=${port}`], () => r())); await sleep(800); }   // one the agent started itself
+    fs.rmSync(profile, { recursive: true, force: true });   // the profile, and with it every sign-in made in this browser
+    log("browser stopped, profile cleared");
+    return { ...(await status()), cleared: true };
+  }
+
+  /** Attach to the running browser (connecting if needed) and to its newest page. */
+  async function connect() {
+    if (conn) return conn;
+    if (!(await version())) throw new Error("the browser is not running: start it first");
+    const p = await pptr();
+    const browser = await p.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null });
+    const c = { browser, page: null, cdp: null, watchers: new Map(), w: VIEW.w, h: VIEW.h };
+    conn = c;
+    browser.on("disconnected", () => { if (conn === c) { conn = null; for (const send of c.watchers.values()) send({ ev: "info", state: "gone", text: "the browser went away" }); } });
+    browser.on("targetcreated", (t) => { if (conn === c && t.type() === "page") t.page().then((pg) => pg && attach(pg)).catch(() => { /* gone already */ }); });   // a popup (a sign-in window) becomes the page shown
+    browser.on("targetdestroyed", () => { if (conn === c && c.page && c.page.isClosed()) browser.pages().then((ps) => { const next = ps.filter((x) => !x.url().startsWith("devtools://")).at(-1); return next ? attach(next) : null; }).catch(() => { /* none left */ }); });
+    const ps = (await browser.pages()).filter((x) => !x.url().startsWith("devtools://"));
+    await attach(ps.at(-1) ?? await browser.newPage());
+    return c;
+  }
+  async function attach(page) {
+    const c = conn; if (!c || c.page === page) return;
+    if (c.cdp) { const old = c.cdp; c.cdp = null; try { await old.send("Page.stopScreencast"); await old.detach(); } catch { /* fine */ } }
+    c.page = page;
+    try { await page.setViewport({ width: c.w, height: c.h, deviceScaleFactor: 1 }); } catch { /* a closing page */ }
+    page.on("framenavigated", (f) => { if (c.page === page && f === page.mainFrame()) void info(); });
+    page.on("load", () => { if (c.page === page) void info(); });
+    if (c.watchers.size) await screencast();
+    void info();
+  }
+  async function info() {
+    const c = conn; if (!c?.page) return;
+    let title = ""; try { title = await c.page.title(); } catch { /* navigating */ }
+    broadcast({ ev: "info", url: c.page.url(), title });
+  }
+  const broadcast = (m) => { const c = conn; if (c) for (const send of c.watchers.values()) send(m); };
+  async function screencast() {
+    const c = conn; if (!c?.page || c.cdp) return;
+    const cdp = await c.page.createCDPSession();
+    c.cdp = cdp;
+    cdp.on("Page.screencastFrame", (f) => {
+      broadcast({ ev: "frame", data: f.data, w: f.metadata.deviceWidth, h: f.metadata.deviceHeight });
+      cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => { /* detached */ });
+    });
+    await cdp.send("Page.startScreencast", { format: "jpeg", quality: 60, maxWidth: c.w, maxHeight: c.h, everyNthFrame: 1 });
+  }
+  async function stopcast() { const c = conn; if (!c?.cdp) return; const cdp = c.cdp; c.cdp = null; try { await cdp.send("Page.stopScreencast"); await cdp.detach(); } catch { /* fine */ } }
+  async function drop() { const c = conn; if (!c) return; conn = null; await stopcast().catch(() => {}); try { await c.browser.disconnect(); } catch { /* gone */ } }
+
+  /** A viewer on the console: frames go to `send` until unwatch; the first frame is a screenshot so the tab is not blank. */
+  async function watch(sid, send) {
+    const c = await connect();
+    c.watchers.set(sid, send);
+    if (c.watchers.size === 1) await screencast();
+    void info();
+    try { const shot = await c.page.screenshot({ type: "jpeg", quality: 60, encoding: "base64" }); send({ ev: "frame", data: shot, w: c.w, h: c.h }); } catch { /* the screencast's first frame follows */ }
+    return status();
+  }
+  async function unwatch(sid) { const c = conn; if (!c) return; c.watchers.delete(sid); if (!c.watchers.size) await stopcast(); }
+  async function input(ev) { const c = conn; if (!c?.page) throw new Error("no page to send that to"); return applyInput(c.page, ev); }
+  async function navigate(url) {
+    const c = await connect();
+    const u = /^[a-z]+:\/\//i.test(url) ? url : `https://${url}`;
+    try { await c.page.goto(u, { waitUntil: "domcontentloaded", timeout: 30000 }); } catch (e) { broadcast({ ev: "info", url: c.page.url(), title: "", text: String(e?.message ?? e).split("\n")[0] }); }
+    return status();
+  }
+  async function close() { await drop(); }
+
+  return { profile, status, start, stop, watch, unwatch, input, navigate, close };
+}

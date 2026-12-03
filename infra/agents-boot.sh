@@ -50,7 +50,7 @@ for name in "${NAMES[@]}"; do
   KEY=(-e ANTHROPIC_API_KEY_SECRET_NAME=chorus-agents-anthropic-api-key)
   [ "$AUTH" = "login" ] && KEY=(-e CHORUS_AUTH=login)
   [ "$AUTH" = "token" ] && KEY=(-e CHORUS_AUTH=token -e CLAUDE_CODE_OAUTH_TOKEN_SECRET_NAME=chorus-agents-oauth-token)
-  docker run -d --name "agent-${slug}" --restart unless-stopped --log-driver json-file --log-opt max-size=20m --log-opt max-file=5 \
+  docker run -d --name "agent-${slug}" --restart unless-stopped --log-driver json-file --log-opt max-size=20m --log-opt max-file=5 --shm-size=1g \
     -v "$HOME_DIR:/home/node" \
     -e AGENT_NAME="$name" -e CHORUS_URL="$URL" -e GCP_PROJECT="$PROJECT" \
     -e CHORUS_TOKEN_SECRET_NAME="chorus-agent-${slug}-token" "${KEY[@]}" \

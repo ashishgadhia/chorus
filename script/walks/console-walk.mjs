@@ -161,8 +161,45 @@ if (traceTok) {
   await page.screenshot({ path: `${OUT}/console-talk.png` });
   // the Terminal pane: a stand-in for Trace's container daemon connects as the agent; the creator opens the pane
   const daemon = new WebSocket(`${BASE.replace(/^http/, "ws")}/terminal/agent`, { headers: { authorization: `Bearer ${traceTok}` } });
-  daemon.on("message", (raw) => {
+  const dsend = (m) => daemon.send(JSON.stringify(m));
+  const T = new Date().toISOString();
+  const dashShot = fs.existsSync(`${OUT}/console-dashboard.png`) ? fs.readFileSync(`${OUT}/console-dashboard.png`) : Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const deskFiles = new Map([
+    ["desk/whats-new.md", Buffer.from("# What's new on AI-Native this week\n\n- The gradebook exports a cohort as CSV (RC-22).\n- Instructors see the attendance sweep's result on the standing tab.\n- The labs gate reads the schedule's nodeId, so instructor-led blocks open the right content.\n\nScreenshots: work/shots/dashboard.png and work/shots/gradebook.png.\n")],
+    ["desk/release-checklist.html", Buffer.from("<!doctype html><meta charset=utf-8><title>RC-22 checklist</title><body style='font-family:sans-serif;max-width:40rem;margin:2rem'><h1>RC-22 checklist</h1><ol><li>Tag the RC</li><li>Run the DAL heal</li><li>Walk the gradebook on stage</li><li>Ask Ashish for the push word</li></ol><script>alert('never runs: the desk serves HTML in a sandbox')</script>")],
+    ["desk/rc-22-notes.pdf", Buffer.from("%PDF-1.4 stand-in for the walk")],
+    ["work/shots/dashboard.png", dashShot],
+  ]);
+  const deskDirs = new Set(["work", "work/shots", "desk"]);
+  const typeOf = (p) => ({ md: "text/markdown", html: "text/html", pdf: "application/pdf", png: "image/png", txt: "text/plain" })[p.split(".").pop()] ?? "application/octet-stream";
+  let browserRunning = false, browserUrl = "about:blank"; const browserWatchers = new Set();
+  const frame = async () => { try { return await page.screenshot({ type: "jpeg", quality: 55, encoding: "base64", clip: { x: 0, y: 0, width: 1280, height: 800 } }); } catch { return Buffer.from("").toString("base64"); } };
+  daemon.on("open", () => dsend({ t: "hello", agent: "Trace", tmux: true, signin: true, desk: true, browser: true }));
+  daemon.on("message", async (raw) => {
     const m = JSON.parse(raw.toString());
+    if (m.t === "desk") {
+      const reply = (r) => dsend({ t: "desk", id: m.id, ...r });
+      const p = String(m.path ?? ""); const child = (x) => x.startsWith(p + "/") && !x.slice(p.length + 1).includes("/");
+      if (m.chunk !== undefined) { if (m.last) reply({ ok: true, path: "desk/dropped", size: 0, type: "text/plain" }); return; }
+      if (m.op === "list") { if (!p) return reply({ ok: true, path: "", entries: [{ name: "work", kind: "dir", size: 0, mtime: T }, { name: "desk", kind: "dir", size: 0, mtime: T }] }); return reply({ ok: true, path: p, entries: [...[...deskDirs].filter(child).map((d) => ({ name: d.slice(p.length + 1), kind: "dir", size: 0, mtime: T })), ...[...deskFiles].filter(([f]) => child(f)).map(([f, b]) => ({ name: f.slice(p.length + 1), kind: "file", size: b.length, mtime: T, type: typeOf(f) }))] }); }
+      if (m.op === "stat") { const b = deskFiles.get(p); return b ? reply({ ok: true, name: p.split("/").pop(), kind: "file", size: b.length, mtime: T, type: typeOf(p), path: p }) : reply({ ok: true, name: p.split("/").pop(), kind: "dir", size: 0, mtime: T, path: p }); }
+      if (m.op === "read") { const b = deskFiles.get(p); if (!b) return reply({ error: `${p} is not there`, status: 404 }); return dsend({ t: "desk", id: m.id, chunk: b.toString("base64"), seq: 0, last: true, size: b.length, type: typeOf(p) }); }
+      if (m.op === "write") return reply({ ready: true });
+      if (m.op === "mkdir") { deskDirs.add(p); return reply({ ok: true, path: p }); }
+      if (m.op === "remove") { deskFiles.delete(p); return reply({ ok: true, path: p, removed: true }); }
+      return;
+    }
+    if (m.t === "browser") {
+      const reply = (r) => { if (m.id) dsend({ t: "browser", id: m.id, ...r }); };
+      const st = () => ({ running: browserRunning, ours: browserRunning, url: browserRunning ? browserUrl : null, title: browserRunning ? "Per Scholas Learn · sign in" : null, watchers: browserWatchers.size, chrome: browserRunning ? "Chromium/131" : null });
+      if (m.op === "status") return reply({ ok: true, ...st() });
+      if (m.op === "start") { browserRunning = true; browserUrl = m.url || "https://learn-dev.perscholas.org/"; return reply({ ok: true, ...st() }); }
+      if (m.op === "stop") { browserRunning = false; browserWatchers.clear(); return reply({ ok: true, ...st(), cleared: true }); }
+      if (m.op === "watch") { if (!browserRunning) return reply({ error: "the browser is not running: start it first", status: 500 }); browserWatchers.add(m.s); reply({ ok: true, ...st() }); dsend({ t: "browser", s: m.s, ev: "info", url: browserUrl, title: "Per Scholas Learn · sign in" }); dsend({ t: "browser", s: m.s, ev: "frame", data: await frame(), w: 1280, h: 800 }); return; }
+      if (m.op === "unwatch") { browserWatchers.delete(m.s); return reply({ ok: true }); }
+      if (m.op === "navigate") { browserUrl = m.url; for (const w of browserWatchers) dsend({ t: "browser", s: w, ev: "info", url: browserUrl, title: "Navigated" }); return reply({ ok: true, ...st() }); }
+      return;
+    }
     if (m.t === "open") daemon.send(JSON.stringify({ t: "out", s: m.s, d: `\x1b[2mtmux: claude · agent-trace · ${m.cols}x${m.rows}\x1b[0m\r\n\r\n\x1b[38;5;214m ▐▛███▜▌\x1b[0m   Claude Code\r\n\x1b[38;5;214m▝▜█████▛▘\x1b[0m  Trace · /home/node/work/ai-native\r\n\x1b[38;5;214m  ▘▘ ▝▝\x1b[0m\r\n\r\n\x1b[2m> /resume m-000312 · the RC gate thread\x1b[0m\r\n\r\n\x1b[1m›\x1b[0m ` }));
     else if (m.t === "data") daemon.send(JSON.stringify({ t: "out", s: m.s, d: String(m.d) }));
     else if (m.t === "signin") {   // the stand-in plays Claude Code's part in the sign-in: a page to open, one code it accepts
@@ -179,6 +216,22 @@ if (traceTok) {
   await page.keyboard.type("git status"); await settle(400);
   console.log("terminal status:", await page.evaluate(() => document.querySelector(".ch-terminal-status")?.textContent?.trim()), "| xterm rows:", await page.evaluate(() => document.querySelectorAll(".xterm-rows > div").length));
   await page.screenshot({ path: `${OUT}/console-terminal.png` });
+  // the Files tab: the stub's desk; open desk, preview the markdown; then work/shots and the capture
+  await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Files"))?.click(); }); await settle(800);
+  await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "desk/")?.click(); }); await settle(800);
+  await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "whats-new.md")?.click(); }); await settle(1000);
+  console.log("files:", await page.evaluate(() => [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].map((b) => b.textContent.trim()).join(", ")), "| preview:", await page.evaluate(() => document.querySelector("#desk-preview pre")?.textContent?.split("\n")[0]));
+  await page.screenshot({ path: `${OUT}/console-files.png` });
+  await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "release-checklist.html")?.click(); }); await settle(1200);
+  console.log("html preview sandboxed:", await page.evaluate(() => document.querySelector("#desk-preview iframe")?.getAttribute("sandbox") === ""));
+  await page.screenshot({ path: `${OUT}/console-files-html.png` });
+  // the Browser tab: start the stub's browser, take the controls, capture
+  await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Browser"))?.click(); }); await settle(800);
+  await page.click("#browser-start"); await settle(1500);
+  await page.click("#browser-take"); await settle(800);
+  console.log("browser:", await page.evaluate(() => document.querySelector(".ch-browser-bar")?.textContent?.trim().slice(0, 80)), "| frame shown:", await page.evaluate(() => { const i = document.querySelector(".ch-browser-stage img"); return !!i && i.style.display !== "none" && i.naturalWidth > 0; }), "| controls:", await page.evaluate(() => !!document.querySelector("#browser-controls")));
+  await page.screenshot({ path: `${OUT}/console-browser.png` });
+  await page.click("#browser-give"); await settle(400);
   // the sign-in card: Trace's container says it waits for a sign-in (its heartbeat); the creator signs it in from the console, the stand-in daemon playing Claude Code
   const tc3 = new C2({ name: "walk-trace-3", version: "0" });
   await tc3.connect(new T2(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));

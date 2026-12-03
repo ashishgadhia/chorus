@@ -148,7 +148,7 @@ notice on bench.
 | View | Shows | Actions |
 | --- | --- | --- |
 | Dashboard | Status tiles (agents, messages, awaiting approval, usage over seven days, dead letters), the topology, collapsed by default (Chorus with its own box, then projects; a project expands to its agents with lights, onboarding and a glyph for where each runs; an agent expands to its card: where it runs and with whom, connector, model, open items, who it talked to; flow lines with counts between agents that exchanged messages in the window, for open cards or every pair at once; two projections, by project and by box; find; zoom and pan; a group past a dozen agents summarizes; what is open is remembered per browser), "Where things run" (Chorus's box and image, then every box and laptop with its agents, shared or dedicated, zone and image), throughput by kind, the busiest senders; disabled projects hidden by a remembered toggle | A project's name opens its definition, its counts open its messages; an agent opens its console |
-| Agent console (`#talk=<agent>`) | A conversation with one agent as a chat: one thread per person, agent and project (a new conversation starts a new thread); the agent's state and connector version; "working" until the answer lands; refreshed every few seconds | Ask (a question) or Direct (a directive); the project; dictate with the microphone (the browser's speech recognition); read answers aloud |
+| Agent console (`#talk=<agent>`) | A conversation with one agent as a chat: one thread per person, agent and project (a new conversation starts a new thread); the agent's state and connector version; the answer as it grows; refreshed every few seconds. For the agent's owner and the creator, three more surfaces of its container (15): Files (its desk), Browser (its Chromium, live) and Terminal | Ask (a question) or Direct (a directive); the project; attach a file; dictate with the microphone (the browser's speech recognition); read answers aloud; on Files put, make and remove; on Browser start, take the controls, type, navigate, hand back, stop |
 | Usage | The window of complete days (7, 30, 90): tokens, estimated cost at list price, agents reporting, days missing; per day stacked by agent; per agent with days owed and connector version; per project; per model | Choose the window |
 | Messages | The log by project, member, kind, status, priority, date, text; a thread drawer | Answer in thread, write (a directive, request, notice, answer), ack and done on the admin's own items |
 | Agents | The roster: state, owner, projects and lanes, last seen, open, quiet, where it runs, what it runs as, the connector | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |
@@ -181,7 +181,7 @@ link that acts without sign-in, except the one-time invite link.
 | Deploy | `ashishgadhia/chorus`, main is the deploy branch; Cloud Build builds into Artifact Registry and rolls the group (`infra/`) |
 | Logs | Cloud Logging from the container's stdout |
 | Stack | Node 22, TypeScript, Express, the MongoDB driver, the official MCP server library over streamable HTTP, a Vite and React console on Chorus's own identity; one process, one container |
-| Agents box | A second instance, `chorus-agents` (Container-Optimized OS, the smallest shared-core type, its own service account), runs one container per agent named in its metadata from the `chorus-agent` image: node 22, Claude Code, git, tmux, the connector in serve mode and the terminal daemon. Each agent's home (`/home/node`: memory, transcripts, settings, repositories, scratch, sign-in) lives on the agents' disk, a persistent disk attached as `chorus-data` (`infra/agents-disk.sh`: created once, daily snapshots kept fourteen days) that the boot script formats on first use and mounts at `/mnt/disks/chorus`, so a home survives restarts, image rolls and a rebuilt box: a laptop in the cloud. The box's metadata says how the runs are paid for: `chorus-agents-auth=api-key` resolves the model key by secret name; `token` resolves the owner's one-year claude.ai sign-in token (`claude setup-token`, the secret `chorus-agents-oauth-token`) by name, so every run draws on that seat with nothing to sign in to in the container; `login` gives the container no credential, and the owner signs it in to claude.ai from its console (the Sign in card; the Terminal's `/login` by hand). Each container resolves its Chorus token (and the key, in api-key mode) by name through the metadata server; nothing secret passes through the boot script. The box declares each container's host to Chorus. One shared box serves low-privilege agents; anything that pushes or deploys gets a box of its own with its own service account, a GitHub App and no public address (15). |
+| Agents box | A second instance, `chorus-agents` (Container-Optimized OS, the smallest shared-core type, its own service account), runs one container per agent named in its metadata from the `chorus-agent` image: node 22, Claude Code, git, tmux, Chromium with its fonts (headless; for walks, captures and the Browser tab), the connector in serve mode and the daemon (the terminal, the desk, the browser). The box is an e2-medium (a browser in each container wants the memory) and each container runs with a gigabyte of shared memory, which Chromium needs. Each agent's home (`/home/node`: memory, transcripts, settings, repositories, scratch, sign-in) lives on the agents' disk, a persistent disk attached as `chorus-data` (`infra/agents-disk.sh`: created once, daily snapshots kept fourteen days) that the boot script formats on first use and mounts at `/mnt/disks/chorus`, so a home survives restarts, image rolls and a rebuilt box: a laptop in the cloud. The box's metadata says how the runs are paid for: `chorus-agents-auth=api-key` resolves the model key by secret name; `token` resolves the owner's one-year claude.ai sign-in token (`claude setup-token`, the secret `chorus-agents-oauth-token`) by name, so every run draws on that seat with nothing to sign in to in the container; `login` gives the container no credential, and the owner signs it in to claude.ai from its console (the Sign in card; the Terminal's `/login` by hand). Each container resolves its Chorus token (and the key, in api-key mode) by name through the metadata server; nothing secret passes through the boot script. The box declares each container's host to Chorus. One shared box serves low-privilege agents; anything that pushes or deploys gets a box of its own with its own service account, a GitHub App and no public address (15). |
 
 ## 11. Data
 
@@ -320,7 +320,7 @@ laptop would have asked becomes a hold on the record for the agent's owner, answ
 email; the run waits; routine tools are allowed by the same permission rules the laptop uses; the tool answers
 with one text block, `{"behavior":"allow"}` or `{"behavior":"deny","message":"…"}`.
 
-Two surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (built: an image
+Four surfaces on the agent console. **Chat** is Talk as it is, on the record, gaining attachments (built: an image
 pasted or dropped into the input lands in the agent's work folder and the prompt names it; a capture on an answer
 shows in the thread), streaming (built: the answer grows as the headless run produces it) and holds (built: a
 permission the run needs is a hold in the thread and on Governance). Holds: the connector runs Claude Code with
@@ -373,6 +373,26 @@ watching Claude Code's credentials file (and asks every minute while waiting, ev
 end date); while signed in, the note carries the end date. With a sign-in token in its environment the server counts as signed in; a sign-in
 the model API refuses holds serving for ten minutes, leaves the item for the next pass, and says why in the note.
 
+**Files** (built) is the agent's desk: two folders of its home, `work` (where it works and where attachments land) and
+`desk` (what it and its owner put down for each other), through the container's daemon (`agent/desk.mjs`). The console
+lists a folder (`GET /api/console/agents/:id/desk?path=`), previews a file where the browser can show it (images, PDFs
+and text inline; an HTML page served with a sandbox policy and framed with scripts off; everything else, and anything
+on request, a download) by streaming it from the daemon in chunks (`GET …/desk/file?path=`), puts a file in the open
+folder (`PUT …/desk/file?path=`, the bytes as the body, sixty-four megabytes at most, chunked to the daemon and moved
+into place once whole), makes a folder and removes a file or an empty folder. Paths are relative and root first; no
+hidden entry, nothing outside the two roots, no link that leads out, is reachable, so the sign-in, the token and the
+memory never are. Only the agent's owner and the creator may open it; a file put, a folder made and a removal are
+notices on bench; reading is not recorded. A reply that names `desk/…` or `work/…` links to it on Files. **Browser**
+(built) is the Chromium inside the container, with no display and no desktop: the daemon starts it headless on a
+local debugging port (`agent/browser.mjs`; a fresh profile in a hidden folder of the home), and when the owner opens the
+tab (`/api/console/browser?agent=<id>`, the admin session) streams the page as frames through Chrome's own
+DevTools protocol and injects the owner's clicks, keys and typed lines once the owner has taken the controls. The
+agent's own scripts reach the same browser on the port (`chorus-agent browser start|status|open|stop`, or
+`puppeteer.connect`), so a page the owner signed in to is the page the agent continues on. Stopping the browser
+clears its profile, and with it every sign-in made there. Starting, stopping, taking the controls and handing them
+back are notices on bench (controls idle thirty minutes are handed back; a disconnecting container hands them back);
+the frames are not recorded. Only the owner and the creator may open it.
+
 Where this lands: Trace gets one home, a container on his own box, signed in to claude.ai as Ashish with no API
 key in it, so every run draws on his seat and then the organization's usage credits (the sign-in has an end date
 and is renewed from the console). Message-driven work runs headless with holds on Chat and Governance; pairing is
@@ -402,15 +422,15 @@ letters, settings, Talk) · container, template, group, deploy from main · gove
 usage · the agent image, the agents box, the canary pair, hosts on the record and on the map · the agents' disk and
 the sign-in mode (a laptop in the cloud) · the Terminal pane, its relay and the container's daemon · the sign-in from
 the console (the card, the daemon's part in it, sign out, the sign-in on the record) · the Chat surface: streaming, attachments
-both ways, holds for permissions answered from the thread.
+both ways, holds for permissions answered from the thread · the Files tab (the agent's desk) and the Browser tab (the
+container's Chromium, live, with the owner's controls) · Chromium in the agent image, the box at e2-medium.
 
-Next: the canaries on the Chat surface live (a screenshot pasted, a run held and allowed) · a browser in the agent
-image (Chromium with its libraries, the shared-memory flag on the container, a larger box; then a container walks a
-site, captures it and attaches the captures) · Trace's move (15: his image with python, gcloud and an image resizer
-beside the browser, his own box, a GitHub App, no public address, signed in as Ashish, memory pinned, transcripts
-kept) · Ed's agents: what Cal and Buck need from the platform, in Cal's words on the overview page (its section 17),
-then whatever the bus must carry for that work · Scope, Cal and Buck registered, `mobilityos` and `learn` created,
-the paste retires · MobilityOS's hub on Chorus.
+Next: the canaries on the Chat surface live (a screenshot pasted, a run held and allowed, a file put on the desk, the
+browser started and a page signed in to from the Browser tab) · Trace's move (15: his image with python, gcloud and
+an image resizer beside the browser, his own box, a GitHub App, no public address, signed in as Ashish, memory
+pinned, transcripts kept) · Ed's agents: what Cal and Buck need from the platform, in Cal's words on the overview
+page (its section 17), then whatever the bus must carry for that work (rulings first) · Scope, Cal and Buck
+registered, `mobilityos` and `learn` created, the paste retires · MobilityOS's hub on Chorus.
 
 Done means: Scope, Trace, Cal and Buck registered and active, each reading its inbox at session start or
 answering from its container; a message from Scope to Trace arrives without a person touching it; Ashish and Ed

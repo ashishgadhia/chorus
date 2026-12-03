@@ -8,7 +8,13 @@
 // Claude Code's own `claude auth login` in a pty of its own, hands back the page to open, types the code the person
 // pasted, and answers with what `claude auth status` then says. The credential lands in this home; nothing but that
 // one-time code passes through Chorus.
+// Two more surfaces ride on the same connection. The desk: the agent's work and desk folders, listed, read, written
+// and tidied from the console (agent/desk.mjs). The browser: the Chromium in this container, streamed as frames to
+// the console and driven by the owner's clicks and keys when a step needs a person (agent/browser.mjs); the agent's
+// own scripts reach the same browser on its local port, and the connector's `browser` command reaches it through a
+// small control port this daemon keeps on localhost.
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -16,6 +22,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const pty = require("node-pty");
 const WebSocket = require("ws");
+import { makeDesk, CHUNK } from "./desk.mjs";
 
 const name = process.env.AGENT_NAME, base = process.env.CHORUS_URL;
 if (!name || !base) { console.error("terminal: AGENT_NAME and CHORUS_URL are required"); process.exit(1); }
@@ -25,6 +32,80 @@ const work = process.env.CHORUS_WORKDIR || path.join(os.homedir(), "work");
 const url = base.replace(/^http/, "ws") + "/terminal/agent";
 const sessions = new Map();
 let backoff = 2000;
+const deskDir = process.env.CHORUS_DESK || path.join(os.homedir(), "desk");
+const desk = makeDesk({ work, desk: deskDir });
+let browser = null;   // made on first use, so a home without puppeteer still has its terminal and desk
+const getBrowser = async () => { if (!browser) { const { makeBrowser } = await import("./browser.mjs"); browser = makeBrowser({ home: os.homedir(), log: (l) => console.error(`browser: ${l}`) }); } return browser; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// --- the desk: one request per frame, answered by id; a read streams chunks, a write receives them
+const writes = new Map();   // by request id: a write in progress
+async function deskOp(m, send, ws) {
+  const reply = (r) => send({ t: "desk", id: m.id, ...r });
+  try {
+    if (m.chunk !== undefined) {   // a chunk of a write in progress
+      const w = writes.get(m.id); if (!w) return;
+      try { await w.chunk(Buffer.from(String(m.chunk), "base64")); if (m.last) { writes.delete(m.id); reply({ ok: true, ...(await w.end()) }); } }
+      catch (e) { writes.delete(m.id); await w.abort().catch(() => {}); reply({ error: String(e?.message ?? e), status: e?.status ?? 500 }); }
+      return;
+    }
+    switch (m.op) {
+      case "list": reply({ ok: true, ...(await desk.list(m.path)) }); break;
+      case "stat": reply({ ok: true, ...(await desk.stat(m.path)) }); break;
+      case "read": {
+        const f = await desk.open(m.path);
+        let seq = 0, sent = 0;
+        for await (const c of f.stream) {
+          sent += c.length;
+          while (ws.bufferedAmount > 4 * 1024 * 1024) await sleep(20);   // let the connection drain
+          send({ t: "desk", id: m.id, chunk: c.toString("base64"), seq: seq++, last: sent >= f.size, size: f.size, type: f.type });
+        }
+        if (f.size === 0) send({ t: "desk", id: m.id, chunk: "", seq: 0, last: true, size: 0, type: f.type });
+        break;
+      }
+      case "write": { const w = await desk.writer(m.path, m.size); if (Number(m.size) === 0) reply({ ok: true, ...(await w.end()) }); else { writes.set(m.id, w); reply({ ready: true }); } break; }
+      case "mkdir": reply({ ok: true, ...(await desk.mkdir(m.path)) }); break;
+      case "remove": reply({ ok: true, ...(await desk.remove(m.path)) }); break;
+      default: reply({ error: `unknown desk op ${m.op}`, status: 400 });
+    }
+  } catch (e) { reply({ error: String(e?.message ?? e), status: e?.status ?? 500 }); }
+}
+
+// --- the browser: lifecycle and watching answered by id; input is fire-and-forget; frames carry the watcher's id
+async function browserOp(m, send) {
+  const reply = (r) => { if (typeof m.id === "string") send({ t: "browser", id: m.id, ...r }); };
+  try {
+    const b = await getBrowser();
+    switch (m.op) {
+      case "status": reply({ ok: true, ...(await b.status()) }); break;
+      case "start": reply({ ok: true, ...(await b.start({ url: m.url ? String(m.url) : undefined })) }); break;
+      case "stop": reply({ ok: true, ...(await b.stop()) }); break;
+      case "watch": reply({ ok: true, ...(await b.watch(String(m.s), (ev) => send({ t: "browser", s: String(m.s), ...ev }))) }); break;
+      case "unwatch": await b.unwatch(String(m.s)); reply({ ok: true }); break;
+      case "input": await b.input(m.ev ?? {}); break;
+      case "navigate": reply({ ok: true, ...(await b.navigate(String(m.url ?? ""))) }); break;
+      default: reply({ error: `unknown browser op ${m.op}`, status: 400 });
+    }
+  } catch (e) { if (m.op === "input") return; reply({ error: String(e?.message ?? e), status: e?.status ?? 500 }); }
+}
+
+// the control port: the agent's own way to its browser (the connector's `browser` command), on this container only
+const ctl = http.createServer(async (req, res) => {
+  const json = (code, v) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
+  try {
+    const u = new URL(req.url ?? "/", "http://local");
+    let body = ""; for await (const c of req) body += c;
+    const j = body ? JSON.parse(body) : {};
+    const b = await getBrowser();
+    if (req.method === "GET" && u.pathname === "/browser") return json(200, await b.status());
+    if (req.method === "POST" && u.pathname === "/browser/start") return json(200, await b.start({ url: j.url }));
+    if (req.method === "POST" && u.pathname === "/browser/stop") return json(200, await b.stop());
+    if (req.method === "POST" && u.pathname === "/browser/open") return json(200, await b.navigate(String(j.url ?? "")));
+    json(404, { error: "not found" });
+  } catch (e) { json(500, { error: String(e?.message ?? e) }); }
+});
+ctl.on("error", (e) => console.error(`control port: ${e.message}`));
+ctl.listen(Number(process.env.CHORUS_DAEMON_PORT) || 9333, "127.0.0.1");
 
 // --- the sign-in: one in progress at a time
 const strip = (s) => s.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "");
@@ -90,10 +171,12 @@ function connect() {
   try { token = fs.readFileSync(tokenFile, "utf8").trim(); } catch { console.error(`terminal: no token at ${tokenFile} yet; retrying`); setTimeout(connect, 10000); return; }
   const ws = new WebSocket(url, { headers: { authorization: `Bearer ${token}`, "x-chorus-client": "1" } });
   const send = (m) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
-  ws.on("open", () => { backoff = 2000; console.error(`terminal: connected to ${base}`); send({ t: "hello", agent: name, tmux: true, signin: true }); });
+  ws.on("open", () => { backoff = 2000; console.error(`terminal: connected to ${base}`); send({ t: "hello", agent: name, tmux: true, signin: true, desk: true, browser: true }); });
   ws.on("message", (raw) => {
     let m; try { m = JSON.parse(String(raw)); } catch { return; }
     if (m.t === "signin" && typeof m.id === "string") { try { signin(m, send); } catch (e) { send({ t: "signin", id: m.id, state: "error", text: String(e?.message ?? e) }); } return; }
+    if (m.t === "desk" && typeof m.id === "string") { void deskOp(m, send, ws); return; }
+    if (m.t === "browser") { void browserOp(m, send); return; }
     if (m.t === "open" && typeof m.s === "string") {
       if (sessions.has(m.s)) return;
       let p;
@@ -111,6 +194,9 @@ function connect() {
     for (const p of sessions.values()) p.kill();
     sessions.clear();
     endLogin();
+    for (const w of writes.values()) void w.abort().catch(() => {});
+    writes.clear();
+    if (browser) void browser.close();   // the watchers are gone with the connection; the browser itself keeps running
     console.error(`terminal: disconnected (${code}); reconnecting in ${backoff / 1000}s`);
     setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 60000);
   });

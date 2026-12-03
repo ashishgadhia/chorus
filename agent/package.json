@@ -1,6 +1,10 @@
 {
   "name": "chorus-agent-container",
   "private": true,
-  "description": "What runs beside the connector in an agent container: the terminal daemon (a pty over an outbound WebSocket). Installed in the image by agent/Dockerfile.",
-  "dependencies": { "node-pty": "1.1.0", "ws": "8.23.1" }
+  "description": "What runs beside the connector in an agent container: the daemon (the terminal, the desk and the browser over one outbound WebSocket; puppeteer-core drives the Chromium in the image). Installed in the image by agent/Dockerfile.",
+  "dependencies": {
+    "node-pty": "1.1.0",
+    "puppeteer-core": "24.43.1",
+    "ws": "8.23.1"
+  }
 }

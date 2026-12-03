@@ -4,7 +4,8 @@ import express, { type Router, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
-import { terminalsOnline, askDaemon } from "./terminal.js";
+import { daemonsOnline, askDaemon } from "./terminal.js";
+import { mountDesk } from "./desk.js";
 import { rawFileBody, uploadMeta, sendFile } from "./files.js";
 import { putFile, getFile, dropFile } from "../domain/files.js";
 import { decidePermission } from "../domain/holds.js";
@@ -85,7 +86,7 @@ export function consoleApi(ctx: Ctx): Router {
   // the word on a permission hold: the agent's owner (the request's recipient) or the creator, allow or deny with a reason
   r.post("/messages/:id/permission", wrap(async (req, res) => { const { decision, reason } = body(z.object({ decision: z.enum(["allow", "deny"]), reason: z.string().max(1000).optional() }), req.body); res.json(viewFor(await decidePermission(ctx, req.session!.person, req.params.id, decision, reason?.trim() || null), req.session!.me)); }));
 
-  r.get("/agents", wrap(async (_req, res) => { const online = terminalsOnline(); res.json((await rosterView(ctx)).map((a) => ({ ...a, terminal: online.has(a.id) }))); }));
+  r.get("/agents", wrap(async (_req, res) => { const online = daemonsOnline(); res.json((await rosterView(ctx)).map((a) => ({ ...a, terminal: online.has(a.id), daemon: online.get(a.id) ?? null }))); }));
   r.post("/agents", requireCreator, wrap(async (req, res) => {
     const { agent, link, owner, invite } = await createAgent(ctx, req.session!.me, body(CreateAgentSchema, req.body));
     res.status(201).json({ id: agent._id, name: agent.name, state: agent.state, owner: { name: owner.name, email: owner.email }, invite: { link, expiresAt: invite.expiresAt.toISOString() } });
@@ -98,7 +99,8 @@ export function consoleApi(ctx: Ctx): Router {
   // the sign-in of an agent's container, from its console: its owner or the creator starts it (the container names the
   // claude.ai page to open), pastes the code the page shows back (or the page's address), and the container holds the
   // credential; or signs it out. Nothing but that one-time code passes through here, and it is not kept.
-  const mine = (req: Request, a: AgentDoc) => { if (!req.session!.person.creator && a.ownerId !== req.session!.person._id) throw new ChorusError(403, "only the agent's owner or the creator may sign it in or out", "owner_only"); return a; };
+  const mine = (req: Request, a: AgentDoc) => { if (!req.session!.person.creator && a.ownerId !== req.session!.person._id) throw new ChorusError(403, "only the agent's owner or the creator may do that", "owner_only"); return a; };
+  mountDesk(r, ctx, async (req) => mine(req, await agentOr404(req.params.id)));   // the desk: list, read, put, make, remove
   const authView = (a: { ok: boolean; method: string; expiresAt: Date | null }) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt?.toISOString() ?? null });
   r.post("/agents/:id/signin", wrap(async (req, res) => { const a = mine(req, await agentOr404(req.params.id)); const m = await askDaemon(a._id, "start"); if (m.state !== "url" || !m.url) throw new ChorusError(502, m.text || "the container could not start the sign-in", "signin_failed"); res.json({ url: m.url }); }));
   r.post("/agents/:id/signin/code", wrap(async (req, res) => {

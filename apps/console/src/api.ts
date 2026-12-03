@@ -47,8 +47,12 @@ export interface AgentView {
   client?: { version: number; runtime: string | null; via: string; seenAt: string; host?: HostInfo | null } | null;
   note?: { text: string; at: string } | null;   // the connector's last word on its own state (waiting for sign-in, signed in until, …)
   auth?: { ok: boolean; method: string; expiresAt: string | null; at: string } | null;   // the sign-in its runs draw on: ok or waiting, how (claude.ai | claude.ai token | api key | none | held), its end date
-  terminal?: boolean;                            // its container's terminal daemon is connected
+  terminal?: boolean;                            // its container's daemon is connected
+  daemon?: { tmux: boolean; signin: boolean; desk: boolean; browser: boolean } | null;   // what that daemon offers: the terminal, the sign-in, the desk, the browser
 }
+/** One entry of an agent's desk: a file with its type, or a folder. */
+export interface DeskEntry { name: string; kind: "file" | "dir"; size: number; mtime: string; type?: string }
+export const deskUrl = (agentId: string, path: string, download = false) => `/api/console/agents/${encodeURIComponent(agentId)}/desk/file?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`;
 /** Where an agent runs, declared by its connector: a laptop names itself; a container is named by the box that started it. */
 export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }
 export interface ProjectView { id: string; name: string; owner: { id: string; name: string; email: string } | null; builtIn: boolean; disabled: boolean; disabledAt: string | null; disabledBy: string | null; createdAt: string; open: number; held: number; messages: number; governance: { preset: string; note: string; updatedAt: string }; brief: { text: string; version: number; updatedAt: string; updatedBy: string; versionsKept: number } | null; shelf: Array<{ id: string; title: string; url: string; purpose: string; access: string; addedAt: string; addedBy: string }>; agents: Array<{ id: string; name: string; state: string; lane: string; onboarding?: "done" | "open" | null }>; people: Array<{ id: string; name: string; email: string; admin: boolean }> }

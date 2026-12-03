@@ -9,7 +9,8 @@
 # on the console; the server waits for the sign-in and says so);
 # GCP_PROJECT (for the secret names); optional PROJECTS_JSON (a map of working directories to projects),
 # CHORUS_RUNNER (claude), CHORUS_EVERY (20), CHORUS_ALLOWED_TOOLS, CHORUS_MAX_TURNS, CHORUS_MODEL.
-# /home/node is the agent's home on the agents' disk: memory, transcripts, settings, repositories, scratch, sign-in.
+# /home/node is the agent's home on the agents' disk: memory, transcripts, settings, repositories, scratch, sign-in, the desk
+# (what the agent and its owner put down for each other, shown on the console's Files tab) and the browser's profile.
 set -euo pipefail
 : "${AGENT_NAME:?AGENT_NAME is required}" "${CHORUS_URL:?CHORUS_URL is required}"
 OPT="${CHORUS_OPT:-/opt/chorus}"
@@ -40,7 +41,7 @@ git config --global user.email "${AGENT_EMAIL:-${AGENT_NAME// /-}@agents.chorus.
 git config --global init.defaultBranch main
 
 # the agent's settings, written once: after that the files on the disk are the truth (edit them from the Terminal)
-mkdir -p "$HOME/.claude" "$HOME/work"
+mkdir -p "$HOME/.claude" "$HOME/work" "${CHORUS_DESK:-$HOME/desk}"
 if [[ ! -f "$HOME/.claude/settings.json" ]]; then cat > "$HOME/.claude/settings.json" <<'JSON'
 {
   "cleanupPeriodDays": 3650,

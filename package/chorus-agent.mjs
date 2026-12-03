@@ -10,7 +10,8 @@
 // Every session (the hook):  node ~/.chorus/chorus-agent.mjs --as <name> session-start
 //   heartbeat with this version, report every missing complete day of usage from the local transcripts, print the inbox.
 // Any time:  --as <name> inbox | send | ack | done | thread | directory | policy | brief | shelf | usage | heartbeat |
-//            introduce | rotate | rules | install | usage-report [--day YYYY-MM-DD] [--dry-run]
+//            introduce | rotate | rules | install | usage-report [--day YYYY-MM-DD] [--dry-run] | attach <path> --project |
+//            browser status | start [--url] | stop | open --url   (in a container: the Chromium beside the daemon, shown on the console's Browser tab)
 // In a container (the agent server):  --as <name> serve [--every 20] [--runner claude|echo] [--allowed Read,Grep,…]
 //   [--max-turns 25] [--permission-mode …] [--once]: heartbeat, report usage, and for every directive, request or
 //   question addressed to the agent run Claude Code headless in the project's working directory, answer in the thread,
@@ -291,6 +292,7 @@ async function serveItem(state, runner, m, resume) {
     "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
     "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
     "A tool outside your allowance is asked of your owner through Chorus. When the answer says Chorus is holding it, stop there: reply with what you were about to do and that you wait for the word; the run resumes when it comes.",
+    "This container has a browser for walks, captures and sign-ins: `chorus-agent browser start|status|open --url <url>|stop` (your scripts reach it with puppeteer.connect({ browserURL: \"http://127.0.0.1:9222\" })); when a page needs your owner to sign in, open it there and say so in your reply: the owner takes the controls on the Browser tab of your console, then tells you to continue. Files you put in ~/desk (or name as desk/… in a reply) show on the Files tab.",
     brief ? `The project's brief and shelf:\n\n${brief}` : "",
   ].filter(Boolean).join("\n\n");
   let prompt;
@@ -470,6 +472,22 @@ try {
       result = await call("send", { project: flags.project, to: list(flags.to), kind: flags.kind, text: flags.text, ...(flags.re ? { re: flags.re } : {}), ...(flags.priority ? { priority: flags.priority } : {}), ...(flags.links ? { links: list(flags.links) } : {}), ...(flags.asks ? { asks: list(flags.asks) } : {}), ...(flags.attachments ? { attachments: list(flags.attachments) } : {}) }); break;
     }
     case "attach": { if (!rest[0] || !flags.project) die("attach needs a path and --project; the id goes on send --attachments"); result = await upload(path.resolve(rest[0]), flags.project); break; }
+    case "browser": {   // the browser in this container, through the daemon's control port: the Browser tab on the console shows the same one
+      const port = Number(process.env.CHORUS_DAEMON_PORT) || 9333;
+      const sub = rest[0] || "status";
+      const hit = async (method, p, bodyObj) => {
+        let r; try { r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: bodyObj ? { "content-type": "application/json" } : {}, body: bodyObj ? JSON.stringify(bodyObj) : undefined }); }
+        catch { die("no daemon on this machine: the browser lives in the agent's container, beside its terminal daemon"); }
+        const j = await r.json().catch(() => ({})); if (!r.ok) die(j.error || `browser: ${r.status}`); return j;
+      };
+      if (sub === "status") result = await hit("GET", "/browser");
+      else if (sub === "start") result = await hit("POST", "/browser/start", flags.url ? { url: flags.url } : {});
+      else if (sub === "stop") result = await hit("POST", "/browser/stop");
+      else if (sub === "open") { if (!flags.url) die("browser open needs --url"); result = await hit("POST", "/browser/open", { url: flags.url }); }
+      else die("browser: status | start [--url <url>] | stop | open --url <url>");
+      if (result && typeof result === "object") result.connect = 'puppeteer.connect({ browserURL: "http://127.0.0.1:9222", defaultViewport: null })';
+      break;
+    }
     case "ack": if (!rest[0]) die("ack needs an id"); result = await call("ack", { id: rest[0] }); break;
     case "done": if (!rest[0] || !flags.resolution) die("done needs an id and --resolution"); result = await call("done", { id: rest[0], resolution: flags.resolution }); break;
     case "thread": if (!rest[0]) die("thread needs an id"); result = await call("thread", { id: rest[0] }); break;
