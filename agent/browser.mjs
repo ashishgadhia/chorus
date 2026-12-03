@@ -35,7 +35,11 @@ export async function applyInput(page, ev) {
 }
 
 /** The browser of one container: its lifecycle, one screencast fanned out to the watchers, the owner's input. */
-export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome = process.env.CHROME_PATH || "/usr/bin/chromium", log = () => {} } = {}) {
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** The page a browser opens on when nobody named one: who it belongs to and what to do, drawn by the browser itself. */
+export const startPage = (name) => "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><meta charset="utf-8"><title>${esc(name)}'s browser</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0f12;color:#e8e6e1;font:17px/1.55 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif}main{max-width:34rem;padding:2rem;text-align:center}h1{font-weight:600;font-size:1.5rem;margin:0 0 .5rem}p{color:#a9a69f;margin:.35rem 0}em{color:#f0b429;font-style:normal}</style><main><h1>${esc(name)}'s browser</h1><p>Running inside the container, with no screen of its own.</p><p>Type an address above and press <em>Go</em>, or click here to take the controls. ${esc(name)} drives this same browser for its work.</p></main>`);
+
+export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome = process.env.CHROME_PATH || "/usr/bin/chromium", name = "the agent", log = () => {} } = {}) {
   const profile = path.join(home, ".browser", "profile");
   let child = null;      // the Chromium this daemon launched
   let conn = null;       // { browser, page, cdp, watchers: Map<sid, send>, w, h }
@@ -57,7 +61,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     if (await version()) { if (url) await navigate(url); return status(); }
     if (!fs.existsSync(chrome)) throw new Error(`no browser at ${chrome}: the image needs Chromium`);
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-    const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || "about:blank"];
+    const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || startPage(name)];
     const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home } });
     child = c;
     let err = "";

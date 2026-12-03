@@ -35,7 +35,7 @@ let backoff = 2000;
 const deskDir = process.env.CHORUS_DESK || path.join(os.homedir(), "desk");
 const desk = makeDesk({ work, desk: deskDir });
 let browser = null;   // made on first use, so a home without puppeteer still has its terminal and desk
-const getBrowser = async () => { if (!browser) { const { makeBrowser } = await import("./browser.mjs"); browser = makeBrowser({ home: os.homedir(), log: (l) => console.error(`browser: ${l}`) }); } return browser; };
+const getBrowser = async () => { if (!browser) { const { makeBrowser } = await import("./browser.mjs"); browser = makeBrowser({ home: os.homedir(), name, log: (l) => console.error(`browser: ${l}`) }); } return browser; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // --- the desk: one request per frame, answered by id; a read streams chunks, a write receives them
