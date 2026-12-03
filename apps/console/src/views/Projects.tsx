@@ -10,13 +10,18 @@ type Person = { id: string; name: string; email: string; admin: boolean };
 const enc = (s: string) => encodeURIComponent(s);
 const briefMeta = (p: ProjectView) => p.brief ? `v${p.brief.version} · ${p.brief.updatedBy} · ${fmt(p.brief.updatedAt)}` : "";
 
-export function Projects({ me, open }: { me: Me; open: string | null }) {
+export function Projects({ me, open, back }: { me: Me; open: string | null; back: string }) {
   const projects = useResource<ProjectView[]>("/projects", 20000);
   const people = useResource<Person[]>("/people", 0);
   const [create, setCreate] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await projects.reload(); } catch (e) { setErr((e as Error).message); } };
   const selected = open ? projects.data?.find((p) => p.name === open) ?? null : null;
+  if (open) return (
+    <section className="ch-view">
+      {selected ? <ProjectPage p={selected} me={me} people={people.data ?? []} back={back} onChanged={projects.reload} /> : projects.data ? <p className="err">No project named {open}.</p> : null}
+    </section>
+  );
   return (
     <section className="ch-view">
       <div className="ch-head">
@@ -57,8 +62,7 @@ export function Projects({ me, open }: { me: Me; open: string | null }) {
       </div>
       {err && <p className="err">{err}</p>}
       {create && <NewProject people={people.data ?? []} onClose={() => setCreate(false)} onCreated={async (name) => { setCreate(false); await projects.reload(); location.hash = `project=${enc(name)}`; }} />}
-      {open && projects.data && !selected && <p className="err">No project named {open}.</p>}
-      {selected && <ProjectDrawer p={selected} me={me} people={people.data ?? []} onClose={() => { location.hash = "projects"; }} onChanged={projects.reload} />}
+
     </section>
   );
 }
@@ -133,7 +137,7 @@ function Switch({ on, label, onChange }: { on: boolean; label: string; onChange:
 }
 
 /** The project's definition in full: who it answers to, its policy, its state, its counts, the brief, the shelf, the members, the switches. */
-function ProjectDrawer({ p, me, people, onClose, onChanged }: { p: ProjectView; me: Me; people: Person[]; onClose: () => void; onChanged: () => Promise<void> }) {
+function ProjectPage({ p, me, people, back, onChanged }: { p: ProjectView; me: Me; people: Person[]; back: string; onChanged: () => Promise<void> }) {
   const [err, setErr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(p.brief?.text ?? "");
@@ -142,9 +146,8 @@ function ProjectDrawer({ p, me, people, onClose, onChanged }: { p: ProjectView; 
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await onChanged(); } catch (e) { setErr((e as Error).message); } };
   return (
     <>
-      <div className="ch-scrim" onClick={onClose} />
-      <aside className="ch-drawer" role="dialog" aria-label={p.name}>
-        <div className="ch-drawer-head"><h2><span className={`cardicon ${p.disabled ? "danger" : p.builtIn ? "spot" : ""}`}><Icon name={p.disabled ? "pause" : p.builtIn ? "bench" : "project"} size={18} /></span>{p.name}{p.builtIn && <span className="pill">built in</span>}{p.disabled && <span className="pill off"><Icon name="pause" size={11} />disabled</span>}</h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+      <section className="ch-page" aria-label={p.name}>
+        <div className="ch-page-head"><a className="ch-back" href={back}><Icon name="back" size={16} />Back</a><h2><span className={`cardicon ${p.disabled ? "danger" : p.builtIn ? "spot" : ""}`}><Icon name={p.disabled ? "pause" : p.builtIn ? "bench" : "project"} size={18} /></span>{p.name}{p.builtIn && <span className="pill">built in</span>}{p.disabled && <span className="pill off"><Icon name="pause" size={11} />disabled</span>}</h2></div>
         <dl className="ch-dl">
           <dt><Icon name="owner" size={13} />Owner<Help k="project-owner" /></dt><dd>{p.owner ? <span className="who"><Avatar name={p.owner.name} size={20} />{p.owner.name}</span> : "—"} <span className="muted">{p.owner?.email}</span></dd>
           <dt><Icon name="clock" size={13} />Created</dt><dd>{fmt(p.createdAt)}</dd>
@@ -191,7 +194,7 @@ function ProjectDrawer({ p, me, people, onClose, onChanged }: { p: ProjectView; 
           </>
         )}
         {err && <p className="err">{err}</p>}
-      </aside>
+      </section>
     </>
   );
 }

@@ -1,6 +1,6 @@
 // The log: filters by project, member, kind, status, priority, date and text; a thread drawer; a composer for
 // a person's message (a directive, a request, a notice, an answer).
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Attachments } from "../attachments";
@@ -10,16 +10,20 @@ const KINDS = ["directive", "notice", "request", "question", "answer"];
 const PRIORITIES = ["now", "today", "whenever"];
 const KIND_ICON: Record<string, string> = { directive: "owner", notice: "mail", request: "send", question: "thread", answer: "check" };
 
-export function Messages({ me, thread, initial }: { me: Me; thread: string | null; initial?: { project?: string; member?: string } }) {
+export function Messages({ me, thread, initial, back }: { me: Me; thread: string | null; initial?: { project?: string; member?: string }; back: string }) {
   const [f, setF] = useState({ project: initial?.project ?? "", member: initial?.member ?? "", kind: "", status: "all", priority: "", from: "", to: "", q: "", system: "include" });
   const qs = useMemo(() => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(f)) if (v) p.set(k, k === "from" || k === "to" ? new Date(v).toISOString() : v); p.set("limit", "200"); return p.toString(); }, [f]);
   const log = useResource<MessageView[]>(`/messages?${qs}`, 20000);
   const projects = useResource<ProjectView[]>("/projects", 0);
-  const [open, setOpen] = useState<string | null>(thread);
   const [compose, setCompose] = useState(false);
-  useEffect(() => { setOpen(thread); }, [thread]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
+  const show = (id: string) => { location.hash = `m=${id}`; };
 
+  if (thread) return (
+    <section className="ch-view">
+      <Thread id={thread} me={me} back={back} onChanged={log.reload} />
+    </section>
+  );
   return (
     <section className="ch-view">
       <div className="ch-head">
@@ -42,7 +46,7 @@ export function Messages({ me, thread, initial }: { me: Me; thread: string | nul
         <thead><tr><th>When</th><th>Project</th><th>From</th><th>To</th><th>Kind<Help k="kind" /></th><th>Priority<Help k="priority" /></th><th>Text</th><th>Status<Help k="status" /></th></tr></thead>
         <tbody>
           {log.data?.map((m) => (
-            <tr key={m.id} className={m.system ? "system" : ""} onClick={() => setOpen(m.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(m.id)}>
+            <tr key={m.id} className={m.system ? "system" : ""} onClick={() => show(m.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && show(m.id)}>
               <td className="k"><strong>{fmt(m.createdAt)}</strong><br />{m.id}</td>
               <td><a href={`#project=${encodeURIComponent(m.project)}`} onClick={(e) => e.stopPropagation()} title={`Open ${m.project}`}>{m.project}</a></td>
               <td><span className="who"><Avatar name={m.from} kind={m.fromKind} size={22} />{m.from}</span></td>
@@ -56,7 +60,6 @@ export function Messages({ me, thread, initial }: { me: Me; thread: string | nul
           {log.data && !log.data.length && <tr><td colSpan={8}><div className="ch-empty"><span className="glyph"><Icon name="inbox" size={22} /></span><strong>Nothing matches.</strong><span>Loosen a filter, or write the first message.</span></div></td></tr>}
         </tbody>
       </table></div>
-      {open && <Thread id={open} me={me} onClose={() => { setOpen(null); if (location.hash.startsWith("#m=")) location.hash = "messages"; }} onChanged={log.reload} />}
       {compose && <Composer me={me} projects={projects.data ?? []} onClose={() => setCompose(false)} onSent={() => { setCompose(false); log.reload(); }} />}
     </section>
   );
@@ -74,7 +77,7 @@ function statusOf(m: MessageView) {
   return <span className="pill st-ack">ack</span>;
 }
 
-export function Thread({ id, me, onClose, onChanged, live }: { id: string; me: Me; onClose: () => void; onChanged?: () => void; live?: boolean }) {
+export function Thread({ id, me, onClose, back, onChanged, live }: { id: string; me: Me; onClose?: () => void; back?: string; onChanged?: () => void; live?: boolean }) {
   const t = useResource<MessageView[]>(`/messages/${id}/thread`, live ? 4000 : 15000); // live: a conversation with an agent, refreshed every few seconds
   const [reply, setReply] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -83,9 +86,9 @@ export function Thread({ id, me, onClose, onChanged, live }: { id: string; me: M
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); await t.reload(); onChanged?.(); } catch (e) { setErr((e as Error).message); } };
   return (
     <>
-      <div className="ch-scrim" onClick={onClose} />
-      <aside className="ch-drawer" role="dialog" aria-label={`Thread ${id}`}>
-        <div className="ch-drawer-head"><h2><Icon name="thread" size={18} />{id}<Help k="thread" /></h2><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></div>
+      {onClose && <div className="ch-scrim" onClick={onClose} />}
+      <section className={onClose ? "ch-drawer" : "ch-page"} role={onClose ? "dialog" : undefined} aria-label={`Thread ${id}`}>
+        <div className={onClose ? "ch-drawer-head" : "ch-page-head"}>{back && <a className="ch-back" href={back}><Icon name="back" size={16} />Back</a>}<h2><Icon name="thread" size={18} />{id}<Help k="thread" /></h2>{onClose && <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>}</div>
         {t.error && <p className="err">{t.error}</p>}
         {t.data?.map((m, i) => (
           <article key={m.id} className={`ch-msg ${i === 0 ? "root" : ""}`}>
@@ -109,7 +112,7 @@ export function Thread({ id, me, onClose, onChanged, live }: { id: string; me: M
             {err && <p className="err">{err}</p>}
           </div>
         )}
-      </aside>
+      </section>
     </>
   );
 }

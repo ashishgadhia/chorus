@@ -93,6 +93,10 @@ for (const theme of ["dark", "light"]) {
   }
 }
 await page.evaluateOnNewDocument(() => { try { localStorage.setItem("chorus-theme", "dark"); } catch {} });
+// the rail: on the desk, collapsed to its icons; on the phone, the menu behind the top bar's button
+await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await settle();
+if (PHONE) { await page.click("#menu-button"); await settle(400); console.log("phone menu open:", await page.evaluate(() => document.querySelector(".ch-app")?.classList.contains("rail-open")), "| items:", await page.evaluate(() => document.querySelectorAll("#rail .ch-nav a").length)); await page.screenshot({ path: `${OUT}/${P}console-menu.png` }); await page.click(".ch-rail-close"); await settle(300); }
+else { await page.click("#rail-toggle"); await settle(300); console.log("rail collapsed:", await page.evaluate(() => document.querySelector(".ch-app")?.classList.contains("rail-collapsed")), "| rail width:", await page.evaluate(() => Math.round(document.querySelector("#rail").getBoundingClientRect().width))); await page.screenshot({ path: `${OUT}/${P}console-rail-collapsed.png` }); await page.click("#rail-toggle"); await settle(300); }
 // the topology with disabled projects shown, and a help popover pinned open
 await page.goto(`${BASE}/console#dashboard`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { const box = document.querySelector("#topology-hide-disabled"); if (box && box.checked) box.click(); }); await settle(400);
@@ -128,7 +132,7 @@ await panelShot("console-topology-zoom");
 await page.click('[data-zoom="reset"]'); await settle(200);
 // a project's definition: the drawer the topology's name link lands on
 await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
-console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-drawer .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-drawer .ch-shelf li").length));
+console.log("project page:", await page.evaluate(() => document.querySelector(".ch-page h2")?.textContent?.trim()), "| back:", await page.evaluate(() => document.querySelector(".ch-page .ch-back")?.getAttribute("href")), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-page dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-page .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-page .ch-shelf li").length));
 await page.screenshot({ path: `${OUT}/${P}console-project-drawer.png` });
 // the agent console: the creator asks Trace, Trace answers over MCP, the chat shows both
 if (traceTok) {
@@ -263,7 +267,8 @@ await page.screenshot({ path: `${OUT}/${P}console-governance-policies.png`, full
 await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Verdicts"))?.click(); }); await settle(500);
 await page.screenshot({ path: `${OUT}/${P}console-governance-verdicts.png`, fullPage: true });
 await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await settle();
-await page.evaluate(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes("Scope")); row?.click(); }); await settle(500);
+await page.evaluate(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes("Scope")); row?.click(); }); await settle(600);
+console.log("agent page:", await page.evaluate(() => `${location.hash} ${document.querySelector(".ch-page h2")?.textContent?.trim()} back=${document.querySelector(".ch-page .ch-back")?.getAttribute("href")}`));
 await page.screenshot({ path: `${OUT}/${P}console-agent-drawer.png` });
 await page.goto(`${BASE}/console#messages`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { document.querySelector("tbody tr")?.click(); }); await settle(600);

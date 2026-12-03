@@ -36,6 +36,8 @@ export const PATHS: Record<string, string> = {
   search: "M10 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M14.5 14.5L20 20",
   filter: "M3 5h18l-7 8v6l-4-2v-4z",
   arrow: "M5 12h14 M13 6l6 6-6 6",
+  back: "M15 6l-6 6 6 6",
+  menu: "M4 7h16 M4 12h16 M4 17h16",
   quiet: "M3 12h5l2-5 4 10 2-5h5 M18 4l2 2m0-2l-2 2",
   shield: "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z M9 12l2 2 4-4",
   usage: "M4 20V11 M10 20V5 M16 20v-7 M22 20H2",

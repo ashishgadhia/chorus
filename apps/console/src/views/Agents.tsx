@@ -8,15 +8,21 @@ import { hostIcon, hostLine, hostDetail } from "../host";
 
 const STATE_ICON: Record<string, string> = { active: "pulse", invited: "invite", paused: "pause", revoked: "revoke", expired: "clock" };
 
-export function Agents({ me }: { me: Me }) {
+export function Agents({ me, open, back }: { me: Me; open: string | null; back: string }) {
   const roster = useResource<AgentView[]>("/agents", 20000);
   const projects = useResource<ProjectView[]>("/projects", 0);
   const [create, setCreate] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
   const [link, setLink] = useState<{ agent: string; link: string; expiresAt: string } | null>(null);
-  const selected = roster.data?.find((a) => a.id === open) ?? null;
+  const selected = open ? roster.data?.find((a) => a.name === open) ?? null : null;
+  const show = (a: AgentView) => { location.hash = `agent=${encodeURIComponent(a.name)}`; };
   const counts = { active: 0, invited: 0, paused: 0, revoked: 0, expired: 0 } as Record<string, number>;
   for (const a of roster.data ?? []) counts[a.state] = (counts[a.state] ?? 0) + 1;
+  if (open) return (
+    <section className="ch-view">
+      {selected ? <AgentPage a={selected} me={me} projects={projects.data ?? []} back={back} onChanged={roster.reload} onLink={setLink} /> : roster.data ? <p className="err">No agent named {open}.</p> : null}
+      {link && <LinkNotice link={link} onClose={() => setLink(null)} />}
+    </section>
+  );
   return (
     <section className="ch-view">
       <div className="ch-head">
@@ -30,7 +36,7 @@ export function Agents({ me }: { me: Me }) {
         <thead><tr><th>Agent</th><th>State<Help k="agent-state" /></th><th>Owner<Help k="owner" /></th><th>Projects<Help k="lane" /></th><th>Last seen<Help k="last-seen" /></th><th>Open<Help k="open" /></th><th>Runs on<Help k="runs-on" /></th><th>Runs as<Help k="runs-as" /></th><th>Connector<Help k="connector" /></th></tr></thead>
         <tbody>
           {roster.data?.map((a) => (
-            <tr key={a.id} onClick={() => setOpen(a.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setOpen(a.id)}>
+            <tr key={a.id} onClick={() => show(a)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && show(a)}>
               <td><span className="who"><Avatar name={a.name} kind="agent" size={26} /><strong>{a.name}</strong></span></td>
               <td><span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" ? <span className="dot" /> : <Icon name={STATE_ICON[a.state]} size={11} />}{a.state}</span>{a.quiet && <span className="pill st-quiet"><Icon name="quiet" size={11} />quiet</span>}</td>
               <td>{a.owner && <span className="who"><Avatar name={a.owner.name} size={22} />{a.owner.name}</span>}</td>
@@ -45,7 +51,7 @@ export function Agents({ me }: { me: Me }) {
           {roster.data && !roster.data.length && <tr><td colSpan={9}><div className="ch-empty"><span className="glyph"><Icon name="agent" size={22} /></span><strong>No agents yet.</strong><span>{me.creator ? "Create one and send its invite." : "The creator creates them."}</span></div></td></tr>}
         </tbody>
       </table></div>
-      {selected && <AgentDrawer a={selected} me={me} projects={projects.data ?? []} onClose={() => setOpen(null)} onChanged={roster.reload} onLink={setLink} />}
+
       {create && <CreateAgent projects={projects.data ?? []} onClose={() => setCreate(false)} onCreated={(l) => { setCreate(false); roster.reload(); setLink(l); }} />}
       {link && <LinkNotice link={link} onClose={() => setLink(null)} />}
     </section>
@@ -63,7 +69,7 @@ function LinkNotice({ link, onClose }: { link: { agent: string; link: string; ex
   );
 }
 
-function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: AgentView; me: Me; projects: ProjectView[]; onClose: () => void; onChanged: () => Promise<void>; onLink: (l: { agent: string; link: string; expiresAt: string }) => void }) {
+function AgentPage({ a, me, projects, back, onChanged, onLink }: { a: AgentView; me: Me; projects: ProjectView[]; back: string; onChanged: () => Promise<void>; onLink: (l: { agent: string; link: string; expiresAt: string }) => void }) {
   const [err, setErr] = useState<string | null>(null);
 
   const [reason, setReason] = useState("");
@@ -73,9 +79,8 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
   const candidates = projects.filter((p) => !p.builtIn && !a.projects.some((x) => x.name === p.name));
   return (
     <>
-      <div className="ch-scrim" onClick={onClose} />
-      <aside className="ch-drawer" role="dialog" aria-label={a.name}>
-        <div className="ch-drawer-head"><h2><Avatar name={a.name} kind="agent" size={30} />{a.name} <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</h2><span className="row-inline"><a className="btn" href={`#talk=${encodeURIComponent(a.name)}`}><Icon name="thread" size={14} />Talk</a><Help k="talk" /><button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button></span></div>
+      <section className="ch-page" aria-label={a.name}>
+        <div className="ch-page-head"><a className="ch-back" href={back}><Icon name="back" size={16} />Back</a><h2><Avatar name={a.name} kind="agent" size={30} />{a.name} <span className={`pill state-${a.state} ${a.state === "active" ? "live" : ""}`}>{a.state === "active" && <span className="dot" />}{a.state}</span>{a.quiet && <span className="pill st-quiet">quiet</span>}</h2><span className="row-inline"><a className="btn" href={`#talk=${encodeURIComponent(a.name)}`}><Icon name="thread" size={14} />Talk</a><Help k="talk" /></span></div>
         <dl className="ch-dl">
           <dt><Icon name="owner" size={13} />Owner</dt><dd>{a.owner && <span className="who"><Avatar name={a.owner.name} size={20} />{a.owner.name}</span>} <span className="muted">{a.owner?.email}</span></dd>
           <dt><Icon name="clock" size={13} />Created</dt><dd>{fmt(a.createdAt)}</dd>
@@ -118,7 +123,7 @@ function AgentDrawer({ a, me, projects, onClose, onChanged, onLink }: { a: Agent
         </div>
         <h3>History</h3>
         <ul className="ch-history">{a.stateHistory.map((h, i) => <li key={i}><span className={`pill state-${h.state}`}>{h.state}</span> {fmt(h.at)}{h.note ? ` · ${h.note}` : ""}</li>)}</ul>
-      </aside>
+      </section>
     </>
   );
 }

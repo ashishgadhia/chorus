@@ -21,7 +21,7 @@ const makeRecognition = (): Recognition | null => { const C = (window as any).Sp
 const coarse = () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;   // a phone or a tablet: Enter makes a new line, the button sends
 const LIGHT_WORD: Record<string, string> = { active: "alive", paused: "paused", revoked: "revoked", invited: "not registered", expired: "expired" };
 
-export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onClose: () => void }) {
+export function AgentConsole({ name, me, back }: { name: string; me: Me; back: string }) {
   const roster = useResource<AgentView[]>("/agents", 30000);
   const agent = roster.data?.find((a) => a.name === name) ?? null;
   const projects = useMemo(() => agent ? [...agent.projects.filter((p) => p.name !== "bench"), ...agent.projects.filter((p) => p.name === "bench")] : [], [agent]);
@@ -111,14 +111,13 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
 
   return (
     <>
-      <div className="ch-scrim" onClick={onClose} />
-      <aside className={`ch-drawer ch-console ${mode !== "chat" ? "pane-mode" : ""}`} role="dialog" aria-label={`Talk to ${name}`}>
-        <div className="ch-drawer-head">
+      <section className={`ch-page ch-console ${mode !== "chat" ? "pane-mode" : ""}`} id="agent-console" aria-label={`Talk to ${name}`}>
+        <div className="ch-page-head">
+          <a className="ch-back" href={back}><Icon name="back" size={16} />Back</a>
           <h2><Avatar name={name} kind="agent" size={30} />{name}{agent && <span className={`pill state-${agent.state} ${agent.state === "active" ? "live" : ""}`}>{agent.state === "active" && <span className="dot" />}{LIGHT_WORD[agent.state] ?? agent.state}</span>}{agent?.client && <span className="pill">v{agent.client.version}</span>}{agent?.client?.host && <span className="pill host" title={hostDetail(agent.client.host)}><Icon name={hostIcon(agent.client.host)} size={11} />{agent.client.host.kind}</span>}{agent?.note && <span className={`pill note ${/waiting/i.test(agent.note.text) ? "spot" : ""}`} title={`as of ${fmt(agent.note.at)}`}>{agent.note.text}</span>}<Help k="console" /></h2>
           <span className="row-inline">
             {agent && mayTerminal && signedInHere && agent.terminal && <SignOutButton agent={agent} onChanged={() => roster.reload()} />}
             <button className={`iconbtn ${speak ? "on" : ""}`} onClick={() => setSpeak(!speak)} title={speak ? "Stop reading answers aloud" : "Read answers aloud"} aria-pressed={speak}><Icon name="speaker" size={16} /></button>
-            <button className="iconbtn" onClick={onClose} aria-label="Close"><Icon name="close" size={16} /></button>
           </span>
         </div>
         <div className="ch-console-bar">
@@ -175,7 +174,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
         {mode === "browser" && agent && <BrowserPane agentId={agent.id} agentName={name} online={!!agent.daemon?.browser} />}
         {mode === "terminal" && agent && <TerminalPane agentId={agent.id} agentName={name} auth={agent.auth} />}
         {err && <p className="err">{err}</p>}
-      </aside>
+      </section>
     </>
   );
 }

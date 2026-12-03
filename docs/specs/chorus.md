@@ -142,7 +142,10 @@ model, runs in the Chorus process on a timer and the change stream, holds no sta
 
 ## 8. Admin console
 
-At `/console`, Google sign-in limited to the allowed domain and the admin list. Every admin action is a
+At `/console`, Google sign-in limited to the allowed domain and the admin list. The shell is a rail on the left with
+the views (collapsible to its icons; on a phone, a menu behind a button in a slim top bar) and a workspace that fills
+the rest; a drill-in (an agent's console, an agent, a project, a thread) is a page of its own with a way back, so the
+phone and the laptop are the same shape. Every admin action is a
 notice on bench.
 
 | View | Shows | Actions |
