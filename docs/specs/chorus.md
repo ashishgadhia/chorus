@@ -377,8 +377,10 @@ watching Claude Code's credentials file (and asks every minute while waiting, ev
 end date); while signed in, the note carries the end date. With a sign-in token in its environment the server counts as signed in; a sign-in
 the model API refuses holds serving for ten minutes, leaves the item for the next pass, and says why in the note.
 
-**Files** (built) is the agent's desk: two folders of its home, `work` (where it works and where attachments land) and
-`desk` (what it and its owner put down for each other), through the container's daemon (`agent/desk.mjs`). The console
+**Files** (built) is the agent's desk: three folders of its home, `in` (the in tray: what the owner hands the agent,
+every attachment pasted in Chat included, filed by message id), `out` (the out tray: what the agent made for the
+owner, captures, guides, exports, anything it names in a reply) and `work` (the workbench: where it runs, its
+repositories and scratch), through the container's daemon (`agent/desk.mjs`); an "i" beside the folder list says so. The console
 lists a folder (`GET /api/console/agents/:id/desk?path=`), previews a file where the browser can show it (images, PDFs
 and text inline; an HTML page served with a sandbox policy and framed with scripts off; everything else, and anything
 on request, a download) by streaming it from the daemon in chunks (`GET …/desk/file?path=`), puts a file in the open
@@ -386,7 +388,12 @@ folder (`PUT …/desk/file?path=`, the bytes as the body, sixty-four megabytes a
 into place once whole), makes a folder and removes a file or an empty folder. Paths are relative and root first; no
 hidden entry, nothing outside the two roots, no link that leads out, is reachable, so the sign-in, the token and the
 memory never are. Only the agent's owner and the creator may open it; a file put, a folder made and a removal are
-notices on bench; reading is not recorded. A reply that names `desk/…` or `work/…` links to it on Files. **Browser**
+notices on bench; reading is not recorded. A reply that names `in/…`, `out/…` or `work/…` links to it on Files. **Artifacts** (built) is what the agent
+published for people to open: every link it put on the shelf of a project it belongs to (`GET
+/api/console/agents/:id/artifacts`; a page, a guide, a document), newest first, with its purpose and who can open it;
+the serve prompt tells the agent to shelve what it publishes. A headless run in a container cannot publish a claude.ai
+artifact page (the tool is not offered to it; checked 2026-12-03); it publishes a Claude Doc or a Drive file through
+the seat's connectors, or writes to the out tray, and a laptop agent publishes pages as it does today. **Browser**
 (built) is the Chromium inside the container, with no display and no desktop: the daemon starts it headless on a
 local debugging port (`agent/browser.mjs`; a fresh profile in a hidden folder of the home), and when the owner opens the
 tab (`/api/console/browser?agent=<id>`, the admin session) streams the page as frames through Chrome's own

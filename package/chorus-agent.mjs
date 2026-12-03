@@ -250,7 +250,7 @@ async function upload(file, project) {
 async function fetchAttachments(m, cwd) {
   const saved = [];
   if (!m.attachments?.length) return saved;
-  const dir = path.join(cwd, ".chorus", "attachments", m.id); fs.mkdirSync(dir, { recursive: true });
+  const dir = path.join(process.env.CHORUS_IN || path.join(os.homedir(), "in"), m.id); fs.mkdirSync(dir, { recursive: true });   // the in tray: what the owner hands the agent, by message
   for (const a of m.attachments) {
     try {
       const r = await fetch(`${BASE}/files/${a.id}`, { headers: { authorization: `Bearer ${token}` } });
@@ -292,7 +292,7 @@ async function serveItem(state, runner, m, resume) {
     "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
     "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
     "A tool outside your allowance is asked of your owner through Chorus. When the answer says Chorus is holding it, stop there: reply with what you were about to do and that you wait for the word; the run resumes when it comes.",
-    "This container has a browser: the browser tools (navigate, snapshot, click, type, fill, select, press, screenshot, wait, back, tabs) drive it, and your owner watches the same browser on the Browser tab of your console. When a page needs your owner (a sign-in, a code, a captcha), call the chorus handoff tool with the reason and the address, then stop and say you wait; the owner takes the controls, hands back, and your run resumes in the same browser. By hand: `chorus-agent browser start|status|open --url <url>|stop`. Files you put in ~/desk (or name as desk/… in a reply) show on the Files tab.",
+    "This container has a browser: the browser tools (navigate, snapshot, click, type, fill, select, press, screenshot, wait, back, tabs) drive it, and your owner watches the same browser on the Browser tab of your console. When a page needs your owner (a sign-in, a code, a captcha), call the chorus handoff tool with the reason and the address, then stop and say you wait; the owner takes the controls, hands back, and your run resumes in the same browser. By hand: `chorus-agent browser start|status|open --url <url>|stop`. Your desk, on the Files tab of your console: ~/in is the in tray (what your owner hands you, every attachment included, by message id); ~/out is the out tray (put what you make for your owner there: captures, guides, exports; name a file as out/… in a reply and it is attached and linked); ~/work is your workbench. A page or a document you publish (a claude.ai artifact, a Claude Doc) goes on the project's shelf with the shelf tool, title, link and purpose: your Artifacts tab lists what you put there.",
     brief ? `The project's brief and shelf:\n\n${brief}` : "",
   ].filter(Boolean).join("\n\n");
   let prompt;

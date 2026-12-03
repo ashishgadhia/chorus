@@ -11,6 +11,7 @@ import { hostIcon, hostDetail } from "../host";
 import { TerminalPane } from "./Terminal";
 import { DeskPane } from "./Desk";
 import { BrowserPane } from "./Browser";
+import { ArtifactsPane } from "./Artifacts";
 import { SignInCard, SignOutButton } from "./SignIn";
 import { Attachments, AttachChips, upload, ACCEPT, type AttachmentRef } from "../attachments";
 import { PermissionAsk } from "./Permission";
@@ -33,7 +34,7 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
   const [sending, setSending] = useState(false);
   const [root, setRoot] = useState<string | null>(null);
   const [fresh, setFresh] = useState(false); // "New conversation": the next send starts a new thread
-  const [mode, setMode] = useState<"chat" | "desk" | "browser" | "terminal">("chat");   // Chat is the record; Files, Browser and Terminal are the container's, for its owner and the creator
+  const [mode, setMode] = useState<"chat" | "desk" | "artifacts" | "browser" | "terminal">("chat");   // Chat is the record; Artifacts is what the agent published; Files, Browser and Terminal are the container's, for its owner and the creator
   const [openPath, setOpenPath] = useState<string | null>(null);   // a desk path named in the chat, opened on Files
   const mayTerminal = !!agent && (me.creator || agent.owner?.id === me.id);
   const showFile = (p: string) => { setOpenPath(p); setMode("desk"); };
@@ -121,12 +122,13 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
           </span>
         </div>
         <div className="ch-console-bar">
-          {mayTerminal && <div className="ch-tabs" role="tablist" id="console-mode">
+          <div className="ch-tabs" role="tablist" id="console-mode">
             <button role="tab" aria-selected={mode === "chat"} className={mode === "chat" ? "on" : ""} onClick={() => setMode("chat")}><Icon name="thread" size={13} />Chat</button>
-            <button role="tab" aria-selected={mode === "desk"} className={mode === "desk" ? "on" : ""} onClick={() => setMode("desk")} title={agent?.daemon?.desk ? "The agent's files: its work and desk folders" : "The container is not connected, or its daemon has no desk yet"}><span className={`dot ${agent?.daemon?.desk ? "online" : "offline"}`} />Files<Help k="files" /></button>
-            <button role="tab" aria-selected={mode === "browser"} className={mode === "browser" ? "on" : ""} onClick={() => setMode("browser")} title={agent?.daemon?.browser ? "The Chromium in the container, live" : "The container is not connected, or its daemon has no browser yet"}><span className={`dot ${agent?.daemon?.browser ? "online" : "offline"}`} />Browser<Help k="browser" /></button>
-            <button role="tab" aria-selected={mode === "terminal"} className={mode === "terminal" ? "on" : ""} onClick={() => setMode("terminal")} title={agent?.terminal ? "The raw terminal of the container" : "The container's terminal daemon is not connected"}><span className={`dot ${agent?.terminal ? "online" : "offline"}`} />Terminal<Help k="terminal" /></button>
-          </div>}
+            {mayTerminal && <button role="tab" aria-selected={mode === "desk"} className={mode === "desk" ? "on" : ""} onClick={() => setMode("desk")} title={agent?.daemon?.desk ? "The agent's desk: its in and out trays and its workbench" : "The container is not connected, or its daemon has no desk yet"}><span className={`dot ${agent?.daemon?.desk ? "online" : "offline"}`} />Files<Help k="files" /></button>}
+            <button role="tab" aria-selected={mode === "artifacts"} className={mode === "artifacts" ? "on" : ""} onClick={() => setMode("artifacts")} title="What the agent published: the links it put on its projects' shelves"><Icon name="write" size={13} />Artifacts<Help k="artifacts" /></button>
+            {mayTerminal && <button role="tab" aria-selected={mode === "browser"} className={mode === "browser" ? "on" : ""} onClick={() => setMode("browser")} title={agent?.daemon?.browser ? "The Chromium in the container, live" : "The container is not connected, or its daemon has no browser yet"}><span className={`dot ${agent?.daemon?.browser ? "online" : "offline"}`} />Browser<Help k="browser" /></button>}
+            {mayTerminal && <button role="tab" aria-selected={mode === "terminal"} className={mode === "terminal" ? "on" : ""} onClick={() => setMode("terminal")} title={agent?.terminal ? "The raw terminal of the container" : "The container's terminal daemon is not connected"}><span className={`dot ${agent?.terminal ? "online" : "offline"}`} />Terminal<Help k="terminal" /></button>}
+          </div>
           {mode === "chat" && <>
             <label className="small muted">in<select value={project} onChange={(e) => { setProject(e.target.value); setRoot(null); setFresh(false); }} aria-label="Project">{projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}</select></label>
             <div className="ch-tabs" role="tablist"><button role="tab" aria-selected={kind === "question"} className={kind === "question" ? "on" : ""} onClick={() => setKind("question")}>Ask</button><button role="tab" aria-selected={kind === "directive"} className={kind === "directive" ? "on" : ""} onClick={() => setKind("directive")} title="A directive is an instruction; it carries weight from you">Direct</button></div>
@@ -171,6 +173,7 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
         </div>}
         </>}
         {mode === "desk" && agent && <DeskPane agentId={agent.id} agentName={name} online={!!agent.daemon?.desk} openPath={openPath} onOpened={() => setOpenPath(null)} />}
+        {mode === "artifacts" && agent && <ArtifactsPane agentId={agent.id} agentName={name} />}
         {mode === "browser" && agent && <BrowserPane agentId={agent.id} agentName={name} online={!!agent.daemon?.browser} />}
         {mode === "terminal" && agent && <TerminalPane agentId={agent.id} agentName={name} auth={agent.auth} />}
         {err && <p className="err">{err}</p>}
@@ -179,12 +182,12 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
   );
 }
 
-/** An answer's text: paragraphs kept, fenced code shown as code; a desk path (desk/… or work/…) opens on Files when the person may see it. */
+/** An answer's text: paragraphs kept, fenced code shown as code; a desk path (in/…, out/… or work/…) opens on Files when the person may see it. */
 function Body({ text, onPath }: { text: string; onPath?: (p: string) => void }) {
   const parts = text.split(/```[a-z]*\n?/);
   return <div className="body">{parts.map((p, i) => i % 2 === 1 ? <pre key={i}>{p.replace(/\n$/, "")}</pre> : <span key={i}>{onPath ? linkPaths(p, onPath) : p}</span>)}</div>;
 }
-const PATH_RE = /(?<![\w/])((?:desk|work)\/[\w][\w./-]*)/g;
+const PATH_RE = /(?<![\w/])((?:in|out|work|desk)\/[\w][\w./-]*)/g;
 function linkPaths(text: string, onPath: (p: string) => void) {
   const out: React.ReactNode[] = []; let last = 0; let m: RegExpExecArray | null;
   const re = new RegExp(PATH_RE.source, "g");

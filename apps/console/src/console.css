@@ -472,6 +472,13 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-desk-preview pre { margin: 0; padding: 0.6rem 0.75rem; font-family: var(--font-mono); font-size: 0.8rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ch-desk-preview .empty, .ch-desk-list .muted { padding: 1rem; color: var(--muted); font-size: 0.88rem; }
 @media (max-width: 900px) { .ch-desk-body { grid-template-columns: 1fr; grid-template-rows: minmax(8rem, 40%) minmax(10rem, 1fr); } }
+/* the Artifacts tab */
+.ch-artifacts { display: grid; gap: 0.7rem; align-content: start; }
+.ch-artifact-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.8rem; }
+.ch-artifact { background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.8rem 0.95rem; display: grid; gap: 0.35rem; min-width: 0; }
+.ch-artifact h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; }
+.ch-artifact p { margin: 0; font-size: 0.9rem; color: var(--muted); }
+.ch-artifact .meta { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; font-size: 0.8rem; }
 /* the Browser tab */
 .ch-browser { display: grid; grid-template-rows: auto auto 1fr; gap: 0.45rem; min-height: 0; }
 .ch-browser-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; font-size: 0.85rem; color: var(--muted); }

@@ -1,7 +1,8 @@
-// The desk: the agent's files, on the console. Two folders of the agent's home are visible to its owner and the
-// creator through the daemon: `work` (where the agent works, where attachments land) and `desk` (what the agent and
-// its owner put down for each other). Nothing else of the home is reachable here: not the sign-in, not the token,
-// not the memory, and no hidden entry anywhere under the two roots. Paths are relative, root first ("desk/report.pdf");
+// The desk: the agent's files, on the console. Three folders of the agent's home are visible to its owner and the
+// creator through the daemon: `in` (the in tray: what the owner hands the agent, every attachment pasted in Chat
+// included), `out` (the out tray: what the agent made for the owner) and `work` (the workbench: where it runs, its
+// repositories and scratch). Nothing else of the home is reachable here: not the sign-in, not the token, not the
+// memory, and no hidden entry anywhere under the roots. Paths are relative, root first ("out/report.pdf");
 // every one is checked against the real path of its root, so a link that points out of the folder is refused.
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -31,7 +32,7 @@ export function makeDesk(roots) {
   function resolve(rel, { mustExist = true } = {}) {
     const clean = String(rel ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
     if (clean === "") return { root: null, rel: "", abs: null };
-    if (clean.startsWith("/")) throw new DeskError(400, "a desk path is relative: work/… or desk/…");
+    if (clean.startsWith("/")) throw new DeskError(400, `a desk path is relative: ${names.map((n) => `${n}/…`).join(", ")}`);
     const parts = clean.split("/");
     const root = parts[0];
     if (!names.includes(root)) throw new DeskError(400, `a desk path starts with ${names.join(" or ")}`);

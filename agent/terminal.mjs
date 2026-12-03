@@ -8,7 +8,7 @@
 // Claude Code's own `claude auth login` in a pty of its own, hands back the page to open, types the code the person
 // pasted, and answers with what `claude auth status` then says. The credential lands in this home; nothing but that
 // one-time code passes through Chorus.
-// Two more surfaces ride on the same connection. The desk: the agent's work and desk folders, listed, read, written
+// Two more surfaces ride on the same connection. The desk: the agent's in, out and work folders, listed, read, written
 // and tidied from the console (agent/desk.mjs). The browser: the Chromium in this container, streamed as frames to
 // the console and driven by the owner's clicks and keys when a step needs a person (agent/browser.mjs); the agent's
 // own scripts reach the same browser on its local port, and the connector's `browser` command reaches it through a
@@ -32,8 +32,8 @@ const work = process.env.CHORUS_WORKDIR || path.join(os.homedir(), "work");
 const url = base.replace(/^http/, "ws") + "/terminal/agent";
 const sessions = new Map();
 let backoff = 2000;
-const deskDir = process.env.CHORUS_DESK || path.join(os.homedir(), "desk");
-const desk = makeDesk({ work, desk: deskDir });
+// the desk: an in tray (what the owner hands the agent, attachments included), an out tray (what the agent made for the owner), the workbench
+const desk = makeDesk({ in: process.env.CHORUS_IN || path.join(os.homedir(), "in"), out: process.env.CHORUS_OUT || path.join(os.homedir(), "out"), work });
 let browser = null;   // made on first use, so a home without puppeteer still has its terminal and desk
 const getBrowser = async () => { if (!browser) { const { makeBrowser } = await import("./browser.mjs"); browser = makeBrowser({ home: os.homedir(), name, log: (l) => console.error(`browser: ${l}`) }); } return browser; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

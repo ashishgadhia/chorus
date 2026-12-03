@@ -101,6 +101,14 @@ export function consoleApi(ctx: Ctx): Router {
   // credential; or signs it out. Nothing but that one-time code passes through here, and it is not kept.
   const mine = (req: Request, a: AgentDoc) => { if (!req.session!.person.creator && a.ownerId !== req.session!.person._id) throw new ChorusError(403, "only the agent's owner or the creator may do that", "owner_only"); return a; };
   mountDesk(r, ctx, async (req) => mine(req, await agentOr404(req.params.id)));   // the desk: list, read, put, make, remove
+  // the agent's artifacts: every link it put on the shelf of a project it belongs to, newest first (a page, a guide, a document it published)
+  r.get("/agents/:id/artifacts", wrap(async (req, res) => {
+    const a = await agentOr404(req.params.id);
+    const out: Array<{ id: string; project: string; title: string; url: string; purpose: string; access: string; addedAt: string }> = [];
+    for (const p of await listProjects(ctx)) if (p.agents.some((x) => x.id === a._id)) for (const s of p.shelf) if (s.addedBy === a.name) out.push({ id: s.id, project: p.name, title: s.title, url: s.url, purpose: s.purpose, access: s.access, addedAt: new Date(s.addedAt).toISOString() });
+    out.sort((x, y) => (y.addedAt > x.addedAt ? 1 : -1));
+    res.json(out);
+  }));
   const authView = (a: { ok: boolean; method: string; expiresAt: Date | null }) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt?.toISOString() ?? null });
   r.post("/agents/:id/signin", wrap(async (req, res) => { const a = mine(req, await agentOr404(req.params.id)); const m = await askDaemon(a._id, "start"); if (m.state !== "url" || !m.url) throw new ChorusError(502, m.text || "the container could not start the sign-in", "signin_failed"); res.json({ url: m.url }); }));
   r.post("/agents/:id/signin/code", wrap(async (req, res) => {

@@ -53,6 +53,8 @@ if (scopeTok) {
   await traceClient.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
   const tr = await traceClient.callTool({ name: "brief", arguments: { project: "ai-native", text: "AI-Native is the adaptive LMS: learners, instructors and admins on one runtime; content arrives from the Ingestion Engine and is never authored here.\n\nRepos: AI-Native (runtime, this project), ingestion-engine (Ed's; authoring). Environments: dev deploys from the dev branch, main is production, demo is the demo tenant.\n\nConventions: trace the full chain before a fix; schemas mirrored between the two repos; schedules scoped by cohort.\nVocabulary: RC = a release candidate tag; cutting one means a production deploy. IE = the Ingestion Engine.\nConfidential: the SAIL work is internal only." } });
   console.log("brief by Trace:", tr.isError ? tr.content[0].text : "written");
+  const shelved = await traceClient.callTool({ name: "shelf", arguments: { project: "ai-native", add: { title: "What's new on AI-Native, week 49", url: "https://claude.ai/artifact/walk-whats-new", purpose: "The week's changes with screenshots, for the instructors' call.", access: "shared with the admins" } } });
+  console.log("shelved by Trace:", shelved.isError ? shelved.content[0].text : "ok");
   // usage: a few complete days for Scope and Trace, on the New York clock
   const nyDay = (d) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
   const dayAgo = (n) => nyDay(new Date(Date.now() - n * 86400000));
@@ -181,12 +183,13 @@ if (traceTok) {
   const T = new Date().toISOString();
   const dashShot = fs.existsSync(`${OUT}/${P}console-dashboard.png`) ? fs.readFileSync(`${OUT}/${P}console-dashboard.png`) : Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   const deskFiles = new Map([
-    ["desk/whats-new.md", Buffer.from("# What's new on AI-Native this week\n\n- The gradebook exports a cohort as CSV (RC-22).\n- Instructors see the attendance sweep's result on the standing tab.\n- The labs gate reads the schedule's nodeId, so instructor-led blocks open the right content.\n\nScreenshots: work/shots/dashboard.png and work/shots/gradebook.png.\n")],
-    ["desk/release-checklist.html", Buffer.from("<!doctype html><meta charset=utf-8><title>RC-22 checklist</title><body style='font-family:sans-serif;max-width:40rem;margin:2rem'><h1>RC-22 checklist</h1><ol><li>Tag the RC</li><li>Run the DAL heal</li><li>Walk the gradebook on stage</li><li>Ask Ashish for the push word</li></ol><script>alert('never runs: the desk serves HTML in a sandbox')</script>")],
-    ["desk/rc-22-notes.pdf", Buffer.from("%PDF-1.4 stand-in for the walk")],
+    ["out/whats-new.md", Buffer.from("# What's new on AI-Native this week\n\n- The gradebook exports a cohort as CSV (RC-22).\n- Instructors see the attendance sweep's result on the standing tab.\n- The labs gate reads the schedule's nodeId, so instructor-led blocks open the right content.\n\nScreenshots: work/shots/dashboard.png and work/shots/gradebook.png.\n")],
+    ["out/release-checklist.html", Buffer.from("<!doctype html><meta charset=utf-8><title>RC-22 checklist</title><body style='font-family:sans-serif;max-width:40rem;margin:2rem'><h1>RC-22 checklist</h1><ol><li>Tag the RC</li><li>Run the DAL heal</li><li>Walk the gradebook on stage</li><li>Ask Ashish for the push word</li></ol><script>alert('never runs: the desk serves HTML in a sandbox')</script>")],
+    ["out/rc-22-notes.pdf", Buffer.from("%PDF-1.4 stand-in for the walk")],
     ["work/shots/dashboard.png", dashShot],
   ]);
-  const deskDirs = new Set(["work", "work/shots", "desk"]);
+  const deskDirs = new Set(["in", "in/m-000030", "out", "work", "work/shots"]);
+  deskFiles.set("in/m-000030/gate-run.png", dashShot);
   const typeOf = (p) => ({ md: "text/markdown", html: "text/html", pdf: "application/pdf", png: "image/png", txt: "text/plain" })[p.split(".").pop()] ?? "application/octet-stream";
   let browserRunning = false, browserUrl = "about:blank"; const browserWatchers = new Set();
   const frame = async () => { try { return await page.screenshot({ type: "jpeg", quality: 55, encoding: "base64", clip: { x: 0, y: 0, width: 1280, height: 800 } }); } catch { return Buffer.from("").toString("base64"); } };
@@ -197,7 +200,7 @@ if (traceTok) {
       const reply = (r) => dsend({ t: "desk", id: m.id, ...r });
       const p = String(m.path ?? ""); const child = (x) => x.startsWith(p + "/") && !x.slice(p.length + 1).includes("/");
       if (m.chunk !== undefined) { if (m.last) reply({ ok: true, path: "desk/dropped", size: 0, type: "text/plain" }); return; }
-      if (m.op === "list") { if (!p) return reply({ ok: true, path: "", entries: [{ name: "work", kind: "dir", size: 0, mtime: T }, { name: "desk", kind: "dir", size: 0, mtime: T }] }); return reply({ ok: true, path: p, entries: [...[...deskDirs].filter(child).map((d) => ({ name: d.slice(p.length + 1), kind: "dir", size: 0, mtime: T })), ...[...deskFiles].filter(([f]) => child(f)).map(([f, b]) => ({ name: f.slice(p.length + 1), kind: "file", size: b.length, mtime: T, type: typeOf(f) }))] }); }
+      if (m.op === "list") { if (!p) return reply({ ok: true, path: "", entries: [{ name: "in", kind: "dir", size: 0, mtime: T }, { name: "out", kind: "dir", size: 0, mtime: T }, { name: "work", kind: "dir", size: 0, mtime: T }] }); return reply({ ok: true, path: p, entries: [...[...deskDirs].filter(child).map((d) => ({ name: d.slice(p.length + 1), kind: "dir", size: 0, mtime: T })), ...[...deskFiles].filter(([f]) => child(f)).map(([f, b]) => ({ name: f.slice(p.length + 1), kind: "file", size: b.length, mtime: T, type: typeOf(f) }))] }); }
       if (m.op === "stat") { const b = deskFiles.get(p); return b ? reply({ ok: true, name: p.split("/").pop(), kind: "file", size: b.length, mtime: T, type: typeOf(p), path: p }) : reply({ ok: true, name: p.split("/").pop(), kind: "dir", size: 0, mtime: T, path: p }); }
       if (m.op === "read") { const b = deskFiles.get(p); if (!b) return reply({ error: `${p} is not there`, status: 404 }); return dsend({ t: "desk", id: m.id, chunk: b.toString("base64"), seq: 0, last: true, size: b.length, type: typeOf(p) }); }
       if (m.op === "write") return reply({ ready: true });
@@ -232,9 +235,13 @@ if (traceTok) {
   await page.keyboard.type("git status"); await settle(400);
   console.log("terminal status:", await page.evaluate(() => document.querySelector(".ch-terminal-status")?.textContent?.trim()), "| xterm rows:", await page.evaluate(() => document.querySelectorAll(".xterm-rows > div").length));
   await page.screenshot({ path: `${OUT}/${P}console-terminal.png` });
-  // the Files tab: the stub's desk; open desk, preview the markdown; then work/shots and the capture
+  // the Artifacts tab: what Trace put on its projects' shelves
+  await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Artifacts"))?.click(); }); await settle(900);
+  console.log("artifacts:", await page.evaluate(() => [...document.querySelectorAll("#artifacts-pane .ch-artifact h3")].map((h) => h.textContent.trim()).join(" ; ")));
+  await page.screenshot({ path: `${OUT}/${P}console-artifacts.png` });
+  // the Files tab: the stub's desk; open the out tray, preview the markdown
   await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Files"))?.click(); }); await settle(800);
-  await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "desk/")?.click(); }); await settle(800);
+  await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "out/")?.click(); }); await settle(800);
   await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "whats-new.md")?.click(); }); await settle(1000);
   console.log("files:", await page.evaluate(() => [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].map((b) => b.textContent.trim()).join(", ")), "| preview:", await page.evaluate(() => document.querySelector("#desk-preview pre")?.textContent?.split("\n")[0]));
   await page.screenshot({ path: `${OUT}/${P}console-files.png` });

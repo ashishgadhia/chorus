@@ -130,6 +130,21 @@ describe("the desk", () => {
   });
 });
 
+describe("the artifacts", () => {
+  it("lists what the agent put on its projects' shelves, newest first", async () => {
+    expect((await h.api(creator, "GET", `/agents/${agentId}/artifacts`)).body).toEqual([]);
+    const c = await h.agentClient(token);
+    await h.call(c, "shelf", { project: "sandbox", add: { title: "The sandbox map", url: "https://claude.ai/artifact/sandbox-map", purpose: "Where things are.", access: "shared with the admins" } });
+    await new Promise((r) => setTimeout(r, 20));
+    await h.call(c, "shelf", { project: "sandbox", add: { title: "What's new, week 49", url: "https://claude.ai/artifact/week-49", purpose: "The week's changes." } });
+    await c.close();
+    await h.api(creator, "POST", "/projects/sandbox/shelf", { title: "Not the agent's", url: "https://example.org/admins-link", purpose: "put there by a person" });
+    const list = (await h.api(creator, "GET", `/agents/${agentId}/artifacts`)).body as any[];
+    expect(list.map((a) => a.title)).toEqual(["What's new, week 49", "The sandbox map"]);
+    expect(list[1]).toMatchObject({ project: "sandbox", url: "https://claude.ai/artifact/sandbox-map", purpose: "Where things are.", access: "shared with the admins" });
+  });
+});
+
 describe("the browser", () => {
   it("is watched, started, taken, driven, handed back and stopped by the owner, each control a notice; others are refused", async () => {
     expect(await refused(new WebSocket(`${wsBase()}/api/console/browser?agent=${agentId}`, { headers: { cookie: admin2 } }))).toBe(403);

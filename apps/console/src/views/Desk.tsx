@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, deskUrl, fmt, type DeskEntry } from "../api";
 import { Icon } from "../icons";
+import { Help } from "../help";
 import { kb } from "../attachments";
 
 type Preview = { path: string; entry: DeskEntry } | null;
@@ -76,7 +77,7 @@ export function DeskPane({ agentId, agentName, online, openPath, onOpened }: { a
   return (
     <div className={`ch-desk ${dragging ? "dragging" : ""}`} id="desk-pane" onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void put(e.dataTransfer.files); }}>
       <div className="ch-desk-bar">
-        <nav className="crumbs" aria-label="Folder"><button className="link" onClick={() => { setPreview(null); void load(""); }}>{agentName}'s files</button>{crumbs.map((c, i) => <span key={i}> / <button className="link" onClick={() => { setPreview(null); void load(crumbs.slice(0, i + 1).join("/")); }}>{c}</button></span>)}</nav>
+        <nav className="crumbs" aria-label="Folder"><button className="link" onClick={() => { setPreview(null); void load(""); }}>{agentName}'s desk</button><Help k="desk-folders" />{crumbs.map((c, i) => <span key={i}> / <button className="link" onClick={() => { setPreview(null); void load(crumbs.slice(0, i + 1).join("/")); }}>{c}</button></span>)}</nav>
         <span className="row-inline">
           <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) void put(e.target.files); e.target.value = ""; }} />
           <button className="btn small" id="desk-put" onClick={() => picker.current?.click()} disabled={!online || !dir || busy} title={dir ? `Put a file in ${dir} (or drop one anywhere here)` : "Open work or desk first"}><Icon name="plus" size={13} />Put a file</button>
@@ -102,11 +103,12 @@ export function DeskPane({ agentId, agentName, online, openPath, onOpened }: { a
                     : <span className="row-inline">{e.kind === "file" && <a className="iconbtn" href={deskUrl(agentId, p, true)} download={e.name} title="Download" aria-label={`Download ${e.name}`}><Icon name="arrow" size={13} style={{ transform: "rotate(90deg)" }} /></a>}<button className="iconbtn" onClick={() => setConfirm(p)} title={e.kind === "dir" ? "Remove this folder (when empty)" : "Remove this file"} aria-label={`Remove ${e.name}`}><Icon name="close" size={12} /></button></span>)}</td>
                 </tr>); })}
               {entries && entries.length === 0 && <tr><td colSpan={3} className="muted small">{dir ? "Nothing here yet. Drop a file, or the agent puts one." : "Not connected."}</td></tr>}
+              {!dir && entries && entries.length > 0 && <tr><td colSpan={3} className="muted small">in: what you hand the agent · out: what it made for you · work: its workbench</td></tr>}
             </tbody>
           </table>
         </div>
         <div className="ch-desk-preview" id="desk-preview">
-          {!preview && <div className="empty">{entries ? "Open a file to preview it here. Images, PDFs and text show; an HTML page shows in a sandbox; anything else downloads." : ""}</div>}
+          {!preview && <div className="empty">{entries ? "Open a file to preview it here. Images, PDFs and text show; an HTML page shows in a sandbox; anything else downloads. The in tray holds what you hand the agent, attachments from Chat included; the out tray holds what it made for you; work is its workbench." : ""}</div>}
           {preview && <>
             <div className="head"><strong>{preview.entry.name}</strong><span className="muted">{kb(preview.entry.size)} · {fmt(preview.entry.mtime)}</span><span className="row-inline"><a className="link small" href={deskUrl(agentId, preview.path)} target="_blank" rel="noreferrer">Open in a tab</a><a className="link small" href={deskUrl(agentId, preview.path, true)} download={preview.entry.name}>Download</a></span></div>
             <div className="view">
