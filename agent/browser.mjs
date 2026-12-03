@@ -82,9 +82,10 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     const c = child;
     if (c) { child = null; try { c.kill("SIGTERM"); } catch { /* gone */ } await new Promise((r) => { const t = setTimeout(() => { try { c.kill("SIGKILL"); } catch { /* gone */ } r(); }, 5000); c.once("exit", () => { clearTimeout(t); r(); }); }); }
     else if (await version()) { await new Promise((r) => execFile("pkill", ["-f", `--remote-debugging-port=${port}`], () => r())); await sleep(800); }   // one the agent started itself
-    fs.rmSync(profile, { recursive: true, force: true });   // the profile, and with it every sign-in made in this browser
-    log("browser stopped, profile cleared");
-    return { ...(await status()), cleared: true };
+    let cleared = false;   // the profile, and with it every sign-in made in this browser; Chromium may still be writing as it dies, so the wipe is retried
+    for (let i = 0; i < 12 && !cleared; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); cleared = !fs.existsSync(profile); } catch { /* still being written */ } if (!cleared) await sleep(300); }
+    log(cleared ? "browser stopped, profile cleared" : "browser stopped; the profile could not be cleared yet (the next start clears it)");
+    return { ...(await status()), cleared };
   }
 
   /** Attach to the running browser (connecting if needed) and to its newest page. */
