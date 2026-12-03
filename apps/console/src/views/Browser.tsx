@@ -81,7 +81,10 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
         onKeyDown={(e) => { if (!controls) return; e.preventDefault(); input({ type: "keydown", key: e.key, code: e.code }); }}
         onKeyUp={(e) => { if (!controls) return; e.preventDefault(); input({ type: "keyup", key: e.key, code: e.code }); }}>
         <img ref={img} alt="" draggable={false} style={{ display: frame ? "block" : "none" }} />
-        {!frame && <div className="placeholder">{!online ? `${agentName}'s container is not connected.` : running ? "Waiting for the first frame…" : state === "starting" ? "Starting the browser…" : `${agentName}'s browser is not running. Start it, or the agent starts it when its work needs one.`}</div>}
+        {!frame && <div className="placeholder">{!online ? `${agentName}'s container is not connected.` : running ? "Waiting for the first frame…" : state === "starting" ? "Starting the browser…" : <>
+          <span>{agentName}'s browser is not running. The agent starts it when its work needs one, or you can.</span>
+          <button className="btn" id="browser-start-stage" onClick={() => { setState("starting"); setText("Starting…"); sendRef.current({ t: "start", ...(url.trim() ? { url: url.trim() } : {}) }); }} disabled={!online}><Icon name="play" size={13} />Start the browser</button>
+        </>}</div>}
       </div>
     </div>
   );
