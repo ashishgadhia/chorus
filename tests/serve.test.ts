@@ -134,7 +134,7 @@ describe("serve", () => {
     } finally { child.kill(); }
   });
 
-  it("an attachment on a question lands in the work folder and the prompt names it", async () => {
+  it("an attachment on a question lands in the in tray and the prompt names it", async () => {
     const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
     const up = await fetch(`${h.base}/api/console/files?project=sandbox&name=shot.png&type=image/png`, { method: "PUT", headers: { cookie: creator, "content-type": "application/octet-stream" }, body: png });
     const f = await up.json() as { id: string };
@@ -142,7 +142,7 @@ describe("serve", () => {
     expect(asked.status).toBe(201);
     const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "echo", "--no-usage")).stdout);
     expect(r.served).toBe(1);
-    const saved = path.join(home, ".chorus", "attachments", asked.body.id, "shot.png");
+    const saved = path.join(home, "in", asked.body.id, "shot.png");   // the in tray: what the owner hands the agent, by message
     expect(fs.existsSync(saved)).toBe(true); expect(fs.readFileSync(saved).equals(png)).toBe(true);
     const answer = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body.find((m: any) => m.kind === "answer");
     expect(answer.text).toBe(`echo: What is in this screenshot?\n\nAttachments, saved on this machine:\n- ${saved} (image/png, 1 KB)`);
