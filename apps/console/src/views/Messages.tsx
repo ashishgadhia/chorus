@@ -38,7 +38,7 @@ export function Messages({ me, thread, initial }: { me: Me; thread: string | nul
         <label className="check"><input id="f-system" type="checkbox" checked={f.system === "exclude"} onChange={(e) => setF({ ...f, system: e.target.checked ? "exclude" : "include" })} /> Hide Chorus and Conductor notices<Help k="hide-system" /></label>
       </div>
       {log.error && <p className="err">{log.error}</p>}
-      <div className="ch-table-wrap"><table className="ch-table">
+      <div className="ch-table-wrap"><table className="ch-table messages">
         <thead><tr><th>When</th><th>Project</th><th>From</th><th>To</th><th>Kind<Help k="kind" /></th><th>Priority<Help k="priority" /></th><th>Text</th><th>Status<Help k="status" /></th></tr></thead>
         <tbody>
           {log.data?.map((m) => (

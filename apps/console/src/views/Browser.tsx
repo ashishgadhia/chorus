@@ -28,7 +28,11 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/console/browser?agent=${encodeURIComponent(agentId)}`);
     const send = (m: unknown) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
     sendRef.current = send;
-    ws.onopen = () => send({ t: "watch" });
+    const size = () => { const el = stage.current; if (!el) return {}; const w = Math.round(el.clientWidth), h = Math.round(Math.max(el.clientHeight, Math.min(window.innerHeight * 0.7, el.clientWidth * 1.6))); return w > 0 ? { w, h } : {}; };
+    ws.onopen = () => send({ t: "watch", ...size() });
+    let resized: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => { if (resized) clearTimeout(resized); resized = setTimeout(() => send({ t: "watch", ...size() }), 600); };
+    window.addEventListener("resize", onResize);
     ws.onmessage = (e) => {
       let m: any; try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === "frame") { if (img.current) img.current.src = `data:image/jpeg;base64,${m.data}`; setFrame((f) => f && f.w === m.w && f.h === m.h ? f : { w: m.w, h: m.h }); setState((s) => s === "open" ? s : "open"); }
@@ -37,7 +41,7 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
       else if (m.t === "controls") { setControls(!!m.controls); if (m.text) setNote(m.text); }
     };
     ws.onclose = (e) => { setState((s) => s === "offline" || s === "closed" ? s : "closed"); setText(e.reason || "Disconnected."); setControls(false); };
-    return () => { sendRef.current = () => {}; ws.close(); };
+    return () => { sendRef.current = () => {}; window.removeEventListener("resize", onResize); if (resized) clearTimeout(resized); ws.close(); };
   }, [agentId, gen]);
 
   // the stage's wheel must be able to stop the page from scrolling, which React's passive listener cannot
@@ -48,6 +52,10 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
     return () => el.removeEventListener("wheel", onWheel);
   });   // every render: `controls` and `frame` are read live
 
+  const touch = useRef<{ x: number; y: number; lx: number; ly: number; at: number; moved: boolean } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => { if (!running || !frame) return; const t = e.touches[0]; if (!t || e.touches.length > 1) return; touch.current = { x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, at: Date.now(), moved: false }; };
+  const onTouchMove = (e: React.TouchEvent) => { const s = touch.current; const t = e.touches[0]; if (!s || !t || !controls) return; const dx = t.clientX - s.lx, dy = t.clientY - s.ly; if (!s.moved && Math.hypot(t.clientX - s.x, t.clientY - s.y) < 8) return; s.moved = true; s.lx = t.clientX; s.ly = t.clientY; const p = at(t.clientX, t.clientY); const scale = frame && img.current ? frame.w / Math.max(1, img.current.getBoundingClientRect().width) : 1; if (p) input({ type: "wheel", ...p, dx: Math.round(-dx * scale), dy: Math.round(-dy * scale) }); };
+  const onTouchEnd = (e: React.TouchEvent) => { const s = touch.current; touch.current = null; if (!s || !running || !frame) return; if (s.moved) return; e.preventDefault(); stage.current?.focus(); take(); const p = at(s.lx, s.ly); if (p) { sendRef.current({ t: "input", ev: { type: "down", ...p, button: 0, clicks: 1 } }); sendRef.current({ t: "input", ev: { type: "up", ...p, button: 0, clicks: 1 } }); } };
   const at = (cx: number, cy: number) => { const el = img.current; if (!el || !frame) return null; const r = el.getBoundingClientRect(); if (!r.width || !r.height) return null; return { x: Math.round((cx - r.left) * frame.w / r.width), y: Math.round((cy - r.top) * frame.h / r.height) }; };
   const input = (ev: Record<string, unknown>) => { if (!controls) return; sendRef.current({ t: "input", ev }); };
   const running = !!status?.running && state !== "stopped" && state !== "offline";
@@ -80,6 +88,7 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
         onMouseDown={(e) => { if (!running || !frame) return; e.preventDefault(); stage.current?.focus(); take(); const p = at(e.clientX, e.clientY); if (p) sendRef.current({ t: "input", ev: { type: "down", ...p, button: e.button, clicks: e.detail || 1 } }); }}
         onMouseUp={(e) => { if (!running || !frame) return; e.preventDefault(); const p = at(e.clientX, e.clientY); if (p) sendRef.current({ t: "input", ev: { type: "up", ...p, button: e.button, clicks: e.detail || 1 } }); }}
         onContextMenu={(e) => { if (controls) e.preventDefault(); }}
+        onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}
         onKeyDown={(e) => { if (!controls) return; e.preventDefault(); input({ type: "keydown", key: e.key, code: e.code }); }}
         onKeyUp={(e) => { if (!controls) return; e.preventDefault(); input({ type: "keyup", key: e.key, code: e.code }); }}>
         <img ref={img} alt="" draggable={false} style={{ display: frame ? "block" : "none" }} />

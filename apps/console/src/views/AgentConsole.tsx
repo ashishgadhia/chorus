@@ -18,6 +18,7 @@ import { PermissionAsk } from "./Permission";
 type Recognition = { start: () => void; stop: () => void; abort: () => void; onresult: ((e: any) => void) | null; onend: (() => void) | null; onerror: ((e: any) => void) | null; continuous: boolean; interimResults: boolean; lang: string };
 const speechAvailable = () => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 const makeRecognition = (): Recognition | null => { const C = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition; return C ? new C() : null; };
+const coarse = () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;   // a phone or a tablet: Enter makes a new line, the button sends
 const LIGHT_WORD: Record<string, string> = { active: "alive", paused: "paused", revoked: "revoked", invited: "not registered", expired: "expired" };
 
 export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onClose: () => void }) {
@@ -161,7 +162,7 @@ export function AgentConsole({ name, me, onClose }: { name: string; me: Me; onCl
         </div>
         {agent && mayTerminal && signedOut ? <SignInCard agent={agent} onChanged={() => roster.reload()} /> : <div className={`ch-console-input ${dragging ? "dragging" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}>
           <AttachChips list={files} onRemove={removeFile} />
-          <textarea id="console-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={kind === "question" ? `Ask ${name}… (Enter sends, Shift+Enter for a new line; paste or drop a screenshot)` : `Tell ${name} what to do… (Enter sends)`} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} onPaste={(e) => { const fs = e.clipboardData?.files; if (fs && fs.length) { e.preventDefault(); addFiles(fs); } }} />
+          <textarea id="console-text" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={coarse() ? (kind === "question" ? `Ask ${name}…` : `Tell ${name} what to do…`) : kind === "question" ? `Ask ${name}… (Enter sends, Shift+Enter for a new line; paste or drop a screenshot)` : `Tell ${name} what to do… (Enter sends)`} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !coarse()) { e.preventDefault(); send(); } }} onPaste={(e) => { const fs = e.clipboardData?.files; if (fs && fs.length) { e.preventDefault(); addFiles(fs); } }} />
           <div className="row-inline">
             <input ref={picker} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
             <button className="iconbtn" id="console-attach" onClick={() => picker.current?.click()} title="Attach a file: an image, a PDF or text (or paste or drop one)" disabled={!project}><Icon name="plus" size={16} /></button>

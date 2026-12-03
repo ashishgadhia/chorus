@@ -131,10 +131,17 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
   async function drop() { const c = conn; if (!c) return; conn = null; await stopcast().catch(() => {}); try { await c.browser.disconnect(); } catch { /* gone */ } }
 
   /** A viewer on the console: frames go to `send` until unwatch; the first frame is a screenshot so the tab is not blank. */
-  async function watch(sid, send) {
+  const clamp = (v, lo, hi) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(hi, Math.max(lo, n)) : 0; };
+  async function watch(sid, send, size = {}) {
     const c = await connect();
+    const w = clamp(size.w, 320, 1920) || c.w, h = clamp(size.h, 320, 1400) || c.h;
+    if ((w !== c.w || h !== c.h) && c.page) {   // the newest watcher's size is the page's size: a phone gets a phone-sized page
+      c.w = w; c.h = h;
+      try { await c.page.setViewport({ width: w, height: h, deviceScaleFactor: 1 }); } catch { /* a closing page */ }
+      await stopcast();
+    }
     c.watchers.set(sid, send);
-    if (c.watchers.size === 1) await screencast();
+    if (!c.cdp) await screencast();
     void info();
     try { const shot = await c.page.screenshot({ type: "jpeg", quality: 60, encoding: "base64" }); send({ ev: "frame", data: shot, w: c.w, h: c.h }); } catch { /* the screencast's first frame follows */ }
     return status();

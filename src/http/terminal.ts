@@ -24,7 +24,7 @@ const DESK_CHUNK = 128 * 1024;
 export interface DaemonFeatures { tmux: boolean; signin: boolean; desk: boolean; browser: boolean }
 interface Daemon { ws: WebSocket; agent: AgentDoc; features: DaemonFeatures }
 interface Viewer { ws: WebSocket; agent: AgentDoc; person: PersonDoc; sid: string | null; openedAt: number; lastInput: number; cols: number; rows: number }
-interface BrowserViewer { ws: WebSocket; agent: AgentDoc; person: PersonDoc; sid: string; watching: boolean; controls: boolean; tookAt: number; openedAt: number; lastInput: number }
+interface BrowserViewer { ws: WebSocket; agent: AgentDoc; person: PersonDoc; sid: string; watching: boolean; controls: boolean; tookAt: number; openedAt: number; lastInput: number; w: number; h: number }
 interface Pending { agentId: string; resolve: (m: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
 interface Stream { agentId: string; onChunk: (m: any) => void; fail: (e: Error) => void; timer: NodeJS.Timeout }
 /** What the daemon answers a sign-in step with: the page to open, done (with what Claude Code reports), an error with the words to show, cancelled, or a status. */
@@ -140,12 +140,11 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
     if (!d) { send(b.ws, { t: "status", state: "offline", text: `${b.agent.name}'s container is not connected. It reconnects by itself when the container is back.` }); return; }
     if (!d.features.browser) { send(b.ws, { t: "status", state: "offline", text: `${b.agent.name}'s container runs an older daemon with no browser; it gains one at the next deploy.` }); return; }
     try {
-      const st: BrowserStatus = answer(await ask(b.agent._id, "browser", st_op(b), { s: b.sid }, 30000));
+      const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "watch", { s: b.sid, ...(b.w ? { w: b.w, h: b.h } : {}) }, 30000));
       b.watching = st.running;
       send(b.ws, { t: "status", state: st.running ? "open" : "stopped", text: st.running ? `${b.agent.name}'s browser` : `${b.agent.name}'s browser is not running.`, browser: st, controls: b.controls });
     } catch (e) { send(b.ws, { t: "status", state: "stopped", text: (e as Error).message, controls: b.controls }); }
   }
-  const st_op = (_b: BrowserViewer) => "watch";
   function give(b: BrowserViewer, why: string) {
     if (!b.controls) return;
     b.controls = false;
@@ -154,7 +153,7 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
   }
   async function browserCommand(b: BrowserViewer, m: any) {
     const d = daemons.get(b.agent._id);
-    if (m.t === "watch") { await watchFor(b); return; }
+    if (m.t === "watch") { const w = Math.round(Number(m.w)), h = Math.round(Number(m.h)); if (w > 0 && h > 0) { b.w = Math.min(1920, Math.max(320, w)); b.h = Math.min(1400, Math.max(320, h)); } await watchFor(b); return; }
     if (!d) { send(b.ws, { t: "status", state: "offline", text: `${b.agent.name}'s container is not connected.` }); return; }
     if (m.t === "take") { if (!b.controls) { b.controls = true; b.tookAt = Date.now(); b.lastInput = Date.now(); void notice(`${b.person.name} took the controls of ${b.agent.name}'s browser.`); } send(b.ws, { t: "controls", controls: true, text: "You have the controls." }); return; }
     if (m.t === "give") { give(b, ""); return; }
@@ -250,7 +249,7 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
     const who = await consoleSession(req, socket, url); if (!who) return;
     const { agent } = who;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      const b: BrowserViewer = { ws, agent, person: who.person, sid: randomBytes(8).toString("hex"), watching: false, controls: false, tookAt: 0, openedAt: Date.now(), lastInput: Date.now() };
+      const b: BrowserViewer = { ws, agent, person: who.person, sid: randomBytes(8).toString("hex"), watching: false, controls: false, tookAt: 0, openedAt: Date.now(), lastInput: Date.now(), w: 0, h: 0 };
       bviewers.set(b.sid, b);
       send(ws, { t: "status", state: "connecting", text: daemons.has(agent._id) ? "Connecting to the browser…" : `${agent.name}'s container is not connected yet.`, controls: false });
       const timer = setInterval(() => {

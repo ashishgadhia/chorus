@@ -80,7 +80,7 @@ async function browserOp(m, send) {
       case "status": reply({ ok: true, ...(await b.status()) }); break;
       case "start": reply({ ok: true, ...(await b.start({ url: m.url ? String(m.url) : undefined })) }); break;
       case "stop": reply({ ok: true, ...(await b.stop()) }); break;
-      case "watch": reply({ ok: true, ...(await b.watch(String(m.s), (ev) => send({ t: "browser", s: String(m.s), ...ev }))) }); break;
+      case "watch": reply({ ok: true, ...(await b.watch(String(m.s), (ev) => send({ t: "browser", s: String(m.s), ...ev }), { w: m.w, h: m.h })) }); break;
       case "unwatch": await b.unwatch(String(m.s)); reply({ ok: true }); break;
       case "input": await b.input(m.ev ?? {}); break;
       case "navigate": reply({ ok: true, ...(await b.navigate(String(m.url ?? ""))) }); break;

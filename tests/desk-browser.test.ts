@@ -105,7 +105,7 @@ describe("the desk", () => {
     const png = await raw(creator, "GET", `/agents/${agentId}/desk/file?path=work/shot.png&download=1`);
     expect(png.headers.get("content-type")).toBe("application/octet-stream"); expect(png.headers.get("content-disposition")).toMatch(/^attachment; filename\*=UTF-8''shot\.png/);
     const gone = await raw(creator, "GET", `/agents/${agentId}/desk/file?path=desk/nope.txt`);
-    expect(gone.status).toBe(404); expect((await gone.json()).message).toBe("desk/nope.txt is not there");
+    expect(gone.status).toBe(404); expect(((await gone.json()) as { message: string }).message).toBe("desk/nope.txt is not there");
     expect((await raw(admin2, "GET", `/agents/${agentId}/desk/file?path=desk/report.pdf`)).status).toBe(403);
   });
 

@@ -73,8 +73,12 @@ const me = (await api("GET", "/me")).body.name;
 if (traceTok) console.log("directive", (await api("POST", "/messages", { project: "ai-native", to: ["Trace"], kind: "directive", text: "Cut RC-22 on Friday after the DAL heal; tag it the usual way.", priority: "now" })).status, "from", me);
 
 // capture every view
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox", "--disable-gpu"], defaultViewport: { width: 1400, height: 900 } });
+// PHONE=1 walks the same console at an iPhone's size, touch and all, and prefixes its captures with phone-
+const PHONE = process.env.PHONE === "1";
+const P = PHONE ? "phone-" : "";
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox", "--disable-gpu"], defaultViewport: PHONE ? { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { width: 1400, height: 900 } });
 const page = await browser.newPage();
+if (PHONE) await page.setUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1");
 await page.setCookie({ name: "chorus_session", value: decodeURIComponent(cookie.split("=").slice(1).join("=")), url: BASE });
 const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
 // both themes: the dark stage (the default) and light
@@ -84,7 +88,7 @@ for (const theme of ["dark", "light"]) {
   for (const view of ["dashboard", "messages", "governance", "usage", "agents", "projects", "invites", "dead-letters", "settings"]) {
     await page.goto(`${BASE}/console#${view}`, { waitUntil: "networkidle0", timeout: 30000 });
     await settle();
-    await page.screenshot({ path: `${OUT}/console-${view}${suffix}.png`, fullPage: true });
+    await page.screenshot({ path: `${OUT}/${P}console-${view}${suffix}.png`, fullPage: true });
     if (theme === "dark") console.log(view, "→", await page.evaluate(() => document.querySelector("h1")?.textContent?.trim()), "| rows/cards:", await page.evaluate(() => document.querySelectorAll("tbody tr, .ch-card").length));
   }
 }
@@ -93,15 +97,15 @@ await page.evaluateOnNewDocument(() => { try { localStorage.setItem("chorus-them
 await page.goto(`${BASE}/console#dashboard`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { const box = document.querySelector("#topology-hide-disabled"); if (box && box.checked) box.click(); }); await settle(400);
 console.log("topology nodes shown with disabled:", await page.evaluate(() => document.querySelectorAll(".ch-topology .node.project").length), "off:", await page.evaluate(() => document.querySelectorAll(".ch-topology .node.project.off").length));
-await page.screenshot({ path: `${OUT}/console-dashboard-all.png`, fullPage: true });
+await page.screenshot({ path: `${OUT}/${P}console-dashboard-all.png`, fullPage: true });
 await page.evaluate(() => { const box = document.querySelector("#topology-hide-disabled"); if (box && !box.checked) box.click(); }); await settle(300);
 await page.click(".ch-panel header .ch-help"); await settle(400);
 console.log("help popover:", await page.evaluate(() => document.querySelector(".ch-help-pop strong")?.textContent), "|", await page.evaluate(() => document.querySelectorAll(".ch-help").length), "help marks on the dashboard");
-await page.screenshot({ path: `${OUT}/console-help.png` });
+await page.screenshot({ path: `${OUT}/${P}console-help.png` });
 // the topology: collapsed by default; expand ai-native, then Trace (its card and its flow lines); by box; every flow; find; zoom
 await page.goto(`${BASE}/console#dashboard`, { waitUntil: "networkidle0" }); await settle();
 const topo = async () => ({ groups: await page.evaluate(() => document.querySelectorAll(".ch-topology .node.group").length), agents: await page.evaluate(() => document.querySelectorAll(".ch-topology .node.agent").length), cards: await page.evaluate(() => document.querySelectorAll(".ch-topology .card").length), flows: await page.evaluate(() => document.querySelectorAll(".ch-topology .flow").length) });
-const panelShot = async (name) => { const el = await page.$(".ch-topology-panel"); await el.screenshot({ path: `${OUT}/${name}.png` }); };
+const panelShot = async (name) => { const el = await page.$(".ch-topology-panel"); await el.screenshot({ path: `${OUT}/${P}${name}.png` }); };
 console.log("topology collapsed:", JSON.stringify(await topo()));
 await page.click('[data-expand="project:ai-native"]'); await settle(300);
 await page.click('[data-expand="agent:project:ai-native:Trace"]'); await settle(300);
@@ -125,7 +129,7 @@ await page.click('[data-zoom="reset"]'); await settle(200);
 // a project's definition: the drawer the topology's name link lands on
 await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
 console.log("project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-drawer dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-drawer .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-drawer .ch-shelf li").length));
-await page.screenshot({ path: `${OUT}/console-project-drawer.png` });
+await page.screenshot({ path: `${OUT}/${P}console-project-drawer.png` });
 // the agent console: the creator asks Trace, Trace answers over MCP, the chat shows both
 if (traceTok) {
   // a screenshot pasted into the chat rides on the question; Trace's answer carries a capture of its own (a real PNG each: the dashboard as the page shows it)
@@ -142,14 +146,14 @@ if (traceTok) {
   await tc.callTool({ name: "progress", arguments: { id: asked.body.id, text: "Checking the gate on dev first: the suite ran at 06:10 and the labels gate is in it. Now the demo tenant.", step: "Bash npm test" } });
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("working bubble:", await page.evaluate(() => document.querySelector("#console-working .body")?.textContent?.slice(0, 40)), "| step:", await page.evaluate(() => document.querySelector("#console-working .step")?.textContent));
-  await page.screenshot({ path: `${OUT}/console-talk-working.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-talk-working.png` });
   // a permission hold: Trace's run asks for a tool outside its allowance; the ask lands in the thread with Allow and Deny; the creator allows, and the run has the word
   await tc.callTool({ name: "ack", arguments: { id: asked.body.id } });
   const asking = tc.callTool({ name: "ask", arguments: { tool_name: "Bash", input: { command: "npm test" }, tool_use_id: "walk-1", waitSeconds: 30 } });
   await settle(1500);
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("hold in the thread:", await page.evaluate(() => document.querySelector(".ch-permission .ask")?.textContent?.trim()), "| allow button:", await page.evaluate(() => !!document.querySelector("#hold-allow")));
-  await page.screenshot({ path: `${OUT}/console-talk-hold.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-talk-hold.png` });
   await page.click("#hold-allow"); await settle(1200);
   const word = JSON.parse((await asking).content.find((c) => c.type === "text").text);
   console.log("the run got the word:", word.behavior, "| in the thread:", await page.evaluate(() => document.querySelector(".ch-permission .word")?.textContent?.trim()));
@@ -158,12 +162,12 @@ if (traceTok) {
   await tc.close();
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("console turns:", await page.evaluate(() => document.querySelectorAll(".ch-chat .turn").length), "| mic:", await page.evaluate(() => !!document.querySelector(".ch-console-input .iconbtn")), "| attachments shown:", await page.evaluate(() => document.querySelectorAll(".ch-chat .ch-attachments img").length), "| attach button:", await page.evaluate(() => !!document.querySelector("#console-attach")));
-  await page.screenshot({ path: `${OUT}/console-talk.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-talk.png` });
   // the Terminal pane: a stand-in for Trace's container daemon connects as the agent; the creator opens the pane
   const daemon = new WebSocket(`${BASE.replace(/^http/, "ws")}/terminal/agent`, { headers: { authorization: `Bearer ${traceTok}` } });
   const dsend = (m) => daemon.send(JSON.stringify(m));
   const T = new Date().toISOString();
-  const dashShot = fs.existsSync(`${OUT}/console-dashboard.png`) ? fs.readFileSync(`${OUT}/console-dashboard.png`) : Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const dashShot = fs.existsSync(`${OUT}/${P}console-dashboard.png`) ? fs.readFileSync(`${OUT}/${P}console-dashboard.png`) : Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   const deskFiles = new Map([
     ["desk/whats-new.md", Buffer.from("# What's new on AI-Native this week\n\n- The gradebook exports a cohort as CSV (RC-22).\n- Instructors see the attendance sweep's result on the standing tab.\n- The labs gate reads the schedule's nodeId, so instructor-led blocks open the right content.\n\nScreenshots: work/shots/dashboard.png and work/shots/gradebook.png.\n")],
     ["desk/release-checklist.html", Buffer.from("<!doctype html><meta charset=utf-8><title>RC-22 checklist</title><body style='font-family:sans-serif;max-width:40rem;margin:2rem'><h1>RC-22 checklist</h1><ol><li>Tag the RC</li><li>Run the DAL heal</li><li>Walk the gradebook on stage</li><li>Ask Ashish for the push word</li></ol><script>alert('never runs: the desk serves HTML in a sandbox')</script>")],
@@ -215,22 +219,22 @@ if (traceTok) {
   await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Terminal"))?.click(); }); await settle(1500);
   await page.keyboard.type("git status"); await settle(400);
   console.log("terminal status:", await page.evaluate(() => document.querySelector(".ch-terminal-status")?.textContent?.trim()), "| xterm rows:", await page.evaluate(() => document.querySelectorAll(".xterm-rows > div").length));
-  await page.screenshot({ path: `${OUT}/console-terminal.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-terminal.png` });
   // the Files tab: the stub's desk; open desk, preview the markdown; then work/shots and the capture
   await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Files"))?.click(); }); await settle(800);
   await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "desk/")?.click(); }); await settle(800);
   await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "whats-new.md")?.click(); }); await settle(1000);
   console.log("files:", await page.evaluate(() => [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].map((b) => b.textContent.trim()).join(", ")), "| preview:", await page.evaluate(() => document.querySelector("#desk-preview pre")?.textContent?.split("\n")[0]));
-  await page.screenshot({ path: `${OUT}/console-files.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-files.png` });
   await page.evaluate(() => { [...document.querySelectorAll("#desk-pane .ch-desk-list .name")].find((b) => b.textContent.trim() === "release-checklist.html")?.click(); }); await settle(1200);
   console.log("html preview sandboxed:", await page.evaluate(() => document.querySelector("#desk-preview iframe")?.getAttribute("sandbox") === ""));
-  await page.screenshot({ path: `${OUT}/console-files-html.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-files-html.png` });
   // the Browser tab: start the stub's browser, take the controls, capture
   await page.evaluate(() => { [...document.querySelectorAll("#console-mode button")].find((b) => b.textContent.includes("Browser"))?.click(); }); await settle(800);
   await page.click("#browser-start"); await settle(1500);
   await page.click("#browser-take"); await settle(800);
   console.log("browser:", await page.evaluate(() => document.querySelector(".ch-browser-bar")?.textContent?.trim().slice(0, 80)), "| frame shown:", await page.evaluate(() => { const i = document.querySelector(".ch-browser-stage img"); return !!i && i.style.display !== "none" && i.naturalWidth > 0; }), "| controls:", await page.evaluate(() => !!document.querySelector("#browser-controls")));
-  await page.screenshot({ path: `${OUT}/console-browser.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-browser.png` });
   await page.click("#browser-give"); await settle(400);
   // the sign-in card: Trace's container says it waits for a sign-in (its heartbeat); the creator signs it in from the console, the stand-in daemon playing Claude Code
   const tc3 = new C2({ name: "walk-trace-3", version: "0" });
@@ -240,32 +244,32 @@ if (traceTok) {
   await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" });   // a real route change: the same hash twice is a same-document navigation
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(800);
   console.log("sign-in card:", await page.evaluate(() => document.querySelector("#agent-signin h3")?.textContent?.trim()), "| input hidden:", await page.evaluate(() => !document.querySelector("#console-text")), "| pill:", await page.evaluate(() => document.querySelector(".pill.note")?.textContent?.trim()), "| page:", await page.evaluate(() => `${location.hash} ${document.readyState} signin-page=${!!document.querySelector(".ch-signin")}`));
-  await page.screenshot({ path: `${OUT}/console-agent-signin.png` });   // (console-signin.png is the console's own sign-in page, captured at the end)
+  await page.screenshot({ path: `${OUT}/${P}console-agent-signin.png` });   // (console-signin.png is the console's own sign-in page, captured at the end)
   await page.click("#agent-signin .btn"); await settle(1200);
   console.log("sign-in step:", await page.evaluate(() => document.querySelector("#agent-signin")?.getAttribute("data-step")), "| page link:", await page.evaluate(() => document.querySelector("#agent-signin a")?.getAttribute("href")));
-  await page.screenshot({ path: `${OUT}/console-agent-signin-code.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-agent-signin-code.png` });
   await page.type("#signin-code", "walk-code#walk-state"); await page.keyboard.press("Enter"); await settle(1500);
   console.log("signed in:", await page.evaluate(() => `card gone=${!document.querySelector("#agent-signin")}`), "| note:", await page.evaluate(() => document.querySelector(".pill.note")?.textContent?.trim()), "| sign out offered:", await page.evaluate(() => !!document.querySelector("#agent-signout")));
-  await page.screenshot({ path: `${OUT}/console-agent-signin-done.png` });
+  await page.screenshot({ path: `${OUT}/${P}console-agent-signin-done.png` });
   daemon.close();
 }
 await page.goto(`${BASE}/console#projects`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-head .btn")].find((b) => b.textContent.includes("New project"))?.click(); }); await settle(400);
 console.log("new project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()));
-await page.screenshot({ path: `${OUT}/console-project-new.png` });
+await page.screenshot({ path: `${OUT}/${P}console-project-new.png` });
 await page.goto(`${BASE}/console#governance`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Policies"))?.click(); }); await settle(500);
-await page.screenshot({ path: `${OUT}/console-governance-policies.png`, fullPage: true });
+await page.screenshot({ path: `${OUT}/${P}console-governance-policies.png`, fullPage: true });
 await page.evaluate(() => { [...document.querySelectorAll(".ch-tabs button")].find((b) => b.textContent.includes("Verdicts"))?.click(); }); await settle(500);
-await page.screenshot({ path: `${OUT}/console-governance-verdicts.png`, fullPage: true });
+await page.screenshot({ path: `${OUT}/${P}console-governance-verdicts.png`, fullPage: true });
 await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { const row = [...document.querySelectorAll("tbody tr")].find((r) => r.textContent.includes("Scope")); row?.click(); }); await settle(500);
-await page.screenshot({ path: `${OUT}/console-agent-drawer.png` });
+await page.screenshot({ path: `${OUT}/${P}console-agent-drawer.png` });
 await page.goto(`${BASE}/console#messages`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { document.querySelector("tbody tr")?.click(); }); await settle(600);
-await page.screenshot({ path: `${OUT}/console-thread.png` });
+await page.screenshot({ path: `${OUT}/${P}console-thread.png` });
 await page.deleteCookie({ name: "chorus_session", url: BASE });
 await page.goto(`${BASE}/console`, { waitUntil: "networkidle0" }); await settle(300);
-await page.screenshot({ path: `${OUT}/console-signin.png` });
+await page.screenshot({ path: `${OUT}/${P}console-signin.png` });
 await browser.close();
 console.log("OK:", OUT);
