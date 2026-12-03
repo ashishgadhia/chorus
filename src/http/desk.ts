@@ -7,7 +7,8 @@ import express, { type Router, type Request, type Response, type NextFunction } 
 import type { Ctx } from "../domain/context.js";
 import { deskList, deskStat, deskRead, deskWrite, deskMkdir, deskRemove } from "./terminal.js";
 import { systemNotice } from "../domain/messages.js";
-import { CHORUS_SENDER, BENCH, ChorusError, type AgentDoc } from "../domain/types.js";
+import { CHORUS_SENDER, BENCH, ChorusError, type AgentDoc, type PersonDoc } from "../domain/types.js";
+import { concerned } from "../domain/agents.js";
 
 export const DESK_MAX = 64 * 1024 * 1024;
 const INLINE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf"]);
@@ -34,7 +35,7 @@ function rawDeskBody() {
 /** Mount the desk routes on the console API router. `mine` resolves the agent and checks the person may open its desk. */
 export function mountDesk(r: Router, ctx: Ctx, mine: (req: Request) => Promise<AgentDoc>): void {
   const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
-  const notice = (text: string) => systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], text).catch((e) => ctx.log.warn({ err: (e as Error).message }, "desk notice failed"));
+  const notice = (text: string, a: AgentDoc, actor: PersonDoc) => concerned(ctx, a, actor).then((to) => systemNotice(ctx, CHORUS_SENDER, BENCH, to, text)).catch((e) => ctx.log.warn({ err: (e as Error).message }, "desk notice failed"));   // to the person acting and the agent's owner
   const deskPath = (req: Request) => String(req.query.path ?? "").slice(0, 1024);
 
   r.get("/agents/:id/desk", wrap(async (req, res) => { const a = await mine(req); res.json(req.query.stat ? await deskStat(a._id, deskPath(req)) : await deskList(a._id, deskPath(req))); }));
@@ -52,9 +53,9 @@ export function mountDesk(r: Router, ctx: Ctx, mine: (req: Request) => Promise<A
     const a = await mine(req);
     const p = deskPath(req);
     const out = await deskWrite(a._id, p, Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
-    void notice(`${req.session!.person.name} put ${out.path} on ${a.name}'s desk (${kb(out.size)}).`);
+    void notice(`${req.session!.person.name} put ${out.path} on ${a.name}'s desk (${kb(out.size)}).`, a, req.session!.person);
     res.status(201).json(out);
   }));
-  r.post("/agents/:id/desk/mkdir", wrap(async (req, res) => { const a = await mine(req); const out = await deskMkdir(a._id, String(req.body?.path ?? "")); void notice(`${req.session!.person.name} made the folder ${out.path} on ${a.name}'s desk.`); res.status(201).json(out); }));
-  r.delete("/agents/:id/desk", wrap(async (req, res) => { const a = await mine(req); const out = await deskRemove(a._id, deskPath(req)); void notice(`${req.session!.person.name} removed ${out.path} from ${a.name}'s desk.`); res.json(out); }));
+  r.post("/agents/:id/desk/mkdir", wrap(async (req, res) => { const a = await mine(req); const out = await deskMkdir(a._id, String(req.body?.path ?? "")); void notice(`${req.session!.person.name} made the folder ${out.path} on ${a.name}'s desk.`, a, req.session!.person); res.status(201).json(out); }));
+  r.delete("/agents/:id/desk", wrap(async (req, res) => { const a = await mine(req); const out = await deskRemove(a._id, deskPath(req)); void notice(`${req.session!.person.name} removed ${out.path} from ${a.name}'s desk.`, a, req.session!.person); res.json(out); }));
 }

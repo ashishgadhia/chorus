@@ -11,7 +11,7 @@ import type { Duplex } from "node:stream";
 import { randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import type { Ctx } from "../domain/context.js";
-import { agentByToken } from "../domain/agents.js";
+import { agentByToken, concerned } from "../domain/agents.js";
 import { sessionFromCookie } from "./auth.js";
 import { systemNotice } from "../domain/messages.js";
 import { handBack } from "../domain/holds.js";
@@ -114,7 +114,8 @@ const want = (v: Viewer) => { let set = wanting.get(v.agent._id); if (!set) { se
 
 export function attachTerminal(server: Server, ctx: Ctx): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: FRAME_MAX });
-  const notice = (text: string) => systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], text).catch((e) => ctx.log.warn({ err: (e as Error).message }, "daemon notice failed"));
+  // a notice about one agent's container goes to the people it concerns, the person acting and the agent's owner, not to every agent on the bench
+  const notice = (text: string, agent: AgentDoc, actor: PersonDoc) => concerned(ctx, agent, actor).then((to) => systemNotice(ctx, CHORUS_SENDER, BENCH, to, text)).catch((e) => ctx.log.warn({ err: (e as Error).message }, "daemon notice failed"));
 
   function openFor(v: Viewer) {
     const d = daemons.get(v.agent._id);
@@ -123,14 +124,14 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
     viewers.set(v.sid, v);
     send(d.ws, { t: "open", s: v.sid, cols: v.cols, rows: v.rows });
     send(v.ws, { t: "status", state: "open", text: `${v.agent.name}'s terminal` });
-    void notice(`${v.person.name} opened ${v.agent.name}'s terminal.`);
+    void notice(`${v.person.name} opened ${v.agent.name}'s terminal.`, v.agent, v.person);
   }
   function closeFor(v: Viewer, why: string, tell = true) {
     wanting.get(v.agent._id)?.delete(v);
     if (v.sid) {
       const d = daemons.get(v.agent._id); if (d) send(d.ws, { t: "close", s: v.sid });
       viewers.delete(v.sid); v.sid = null;
-      void notice(`${v.person.name} closed ${v.agent.name}'s terminal after ${minutes(Date.now() - v.openedAt)} min${why ? ` (${why})` : ""}.`);
+      void notice(`${v.person.name} closed ${v.agent.name}'s terminal after ${minutes(Date.now() - v.openedAt)} min${why ? ` (${why})` : ""}.`, v.agent, v.person);
     }
     if (tell) send(v.ws, { t: "status", state: "closed", text: why ? `Closed: ${why}.` : "Closed." });
   }
@@ -149,7 +150,7 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
   function give(b: BrowserViewer, why: string, answerHolds = true) {
     if (!b.controls) return;
     b.controls = false;
-    void notice(`${b.person.name} handed ${b.agent.name}'s browser back after ${minutes(Date.now() - b.tookAt)} min${why ? ` (${why})` : ""}.`);
+    void notice(`${b.person.name} handed ${b.agent.name}'s browser back after ${minutes(Date.now() - b.tookAt)} min${why ? ` (${why})` : ""}.`, b.agent, b.person);
     send(b.ws, { t: "controls", controls: false, text: why ? `Controls released: ${why}.` : "Controls handed back." });
     if (answerHolds) handBack(ctx, b.person, b.agent._id, null).then((n) => { if (n) send(b.ws, { t: "info", text: `${n === 1 ? "The agent's handoff is" : `${n} handoffs are`} answered; its run resumes.` }); }).catch((e) => ctx.log.warn({ err: (e as Error).message }, "hand back failed"));   // a handoff the agent raised is answered by the hand-back
   }
@@ -157,7 +158,7 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
     const d = daemons.get(b.agent._id);
     if (m.t === "watch") { const w = Math.round(Number(m.w)), h = Math.round(Number(m.h)); if (w > 0 && h > 0) { b.w = Math.min(1920, Math.max(320, w)); b.h = Math.min(1400, Math.max(320, h)); } await watchFor(b); return; }
     if (!d) { send(b.ws, { t: "status", state: "offline", text: `${b.agent.name}'s container is not connected.` }); return; }
-    if (m.t === "take") { if (!b.controls) { b.controls = true; b.tookAt = Date.now(); b.lastInput = Date.now(); void notice(`${b.person.name} took the controls of ${b.agent.name}'s browser.`); } send(b.ws, { t: "controls", controls: true, text: "You have the controls." }); return; }
+    if (m.t === "take") { if (!b.controls) { b.controls = true; b.tookAt = Date.now(); b.lastInput = Date.now(); void notice(`${b.person.name} took the controls of ${b.agent.name}'s browser.`, b.agent, b.person); } send(b.ws, { t: "controls", controls: true, text: "You have the controls." }); return; }
     if (m.t === "give") { give(b, ""); return; }
     if (m.t === "input") { if (!b.controls) return; b.lastInput = Date.now(); send(d.ws, { t: "browser", op: "input", ev: m.ev ?? {} }); return; }
     if (m.t === "navigate") { if (!b.controls) { send(b.ws, { t: "info", text: "Take the controls to navigate." }); return; } b.lastInput = Date.now(); const st = answer(await ask(b.agent._id, "browser", "navigate", { url: String(m.url ?? "").slice(0, 2000) }, 45000)); send(b.ws, { t: "status", state: "open", text: `${b.agent.name}'s browser`, browser: st, controls: b.controls }); return; }
@@ -165,8 +166,8 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
       let st: BrowserStatus;
       try { st = answer(await ask(b.agent._id, "browser", "start", { ...(m.url ? { url: String(m.url).slice(0, 2000) } : {}) }, 45000)); }
       catch (e) { send(b.ws, { t: "status", state: "stopped", text: (e as Error).message, controls: b.controls }); return; }
-      void notice(`${b.person.name} started ${b.agent.name}'s browser.`); send(b.ws, { t: "status", state: st.running ? "starting" : "stopped", text: st.running ? "Started; opening the view…" : "It did not start.", browser: st, controls: b.controls }); if (st.running) await watchFor(b); return; }
-    if (m.t === "stop") { give(b, "the browser was stopped"); const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "stop", {}, 30000)); b.watching = false; void notice(`${b.person.name} stopped ${b.agent.name}'s browser; its profile was cleared.`); send(b.ws, { t: "status", state: "stopped", text: `${b.agent.name}'s browser is stopped and its profile cleared.`, browser: st, controls: false }); return; }
+      void notice(`${b.person.name} started ${b.agent.name}'s browser.`, b.agent, b.person); send(b.ws, { t: "status", state: st.running ? "starting" : "stopped", text: st.running ? "Started; opening the view…" : "It did not start.", browser: st, controls: b.controls }); if (st.running) await watchFor(b); return; }
+    if (m.t === "stop") { give(b, "the browser was stopped"); const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "stop", {}, 30000)); b.watching = false; void notice(`${b.person.name} stopped ${b.agent.name}'s browser; its profile was cleared.`, b.agent, b.person); send(b.ws, { t: "status", state: "stopped", text: `${b.agent.name}'s browser is stopped and its profile cleared.`, browser: st, controls: false }); return; }
     if (m.t === "status") { const st = answer(await ask(b.agent._id, "browser", "status", {}, 15000)); send(b.ws, { t: "status", state: st.running ? (b.watching ? "open" : "idle") : "stopped", text: st.running ? `${b.agent.name}'s browser` : `${b.agent.name}'s browser is not running.`, browser: st, controls: b.controls }); }
   }
   function closeBrowserViewer(b: BrowserViewer, why: string) {
@@ -203,7 +204,7 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
         if (typeof m.s !== "string") return;
         const v = viewers.get(m.s); if (!v || v.agent._id !== agent._id) return;
         if (m.t === "out") send(v.ws, { t: "out", d: String(m.d ?? "") });
-        else if (m.t === "exit") { viewers.delete(m.s); v.sid = null; send(v.ws, { t: "exit", code: m.code ?? null }); void notice(`${v.person.name}'s session at ${v.agent.name}'s terminal ended after ${minutes(Date.now() - v.openedAt)} min.`); }
+        else if (m.t === "exit") { viewers.delete(m.s); v.sid = null; send(v.ws, { t: "exit", code: m.code ?? null }); void notice(`${v.person.name}'s session at ${v.agent.name}'s terminal ended after ${minutes(Date.now() - v.openedAt)} min.`, v.agent, v.person); }
       });
       ws.on("close", () => {
         if (daemons.get(agent._id)?.ws === ws) daemons.delete(agent._id);

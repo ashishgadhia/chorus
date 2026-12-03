@@ -18,7 +18,8 @@ import { Usage } from "./views/Usage";
 import { AgentConsole } from "./views/AgentConsole";
 import { Guide } from "./views/Guide";
 
-const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["usage", "Usage", "usage"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"], ["guide", "Quick reference", "guide"]] as const;
+// the rail, in the order a person reaches for them: what waits on you, who and what you run, then the record and the ledgers
+const VIEWS = [["dashboard", "Dashboard", "pulse"], ["governance", "Governance", "shield"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["messages", "Messages", "inbox"], ["usage", "Usage", "usage"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"], ["guide", "Quick reference", "guide"]] as const;
 type View = (typeof VIEWS)[number][0];
 
 type Filter = { project?: string; member?: string };

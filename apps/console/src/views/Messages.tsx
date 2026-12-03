@@ -11,7 +11,7 @@ const PRIORITIES = ["now", "today", "whenever"];
 const KIND_ICON: Record<string, string> = { directive: "owner", notice: "mail", request: "send", question: "thread", answer: "check" };
 
 export function Messages({ me, thread, initial, back }: { me: Me; thread: string | null; initial?: { project?: string; member?: string }; back: string }) {
-  const [f, setF] = useState({ project: initial?.project ?? "", member: initial?.member ?? "", kind: "", status: "all", priority: "", from: "", to: "", q: "", system: "include" });
+  const [f, setF] = useState(() => { let hide = true; try { hide = localStorage.getItem("chorus-hide-system") !== "0"; } catch { /* the default */ } return { project: initial?.project ?? "", member: initial?.member ?? "", kind: "", status: "all", priority: "", from: "", to: "", q: "", system: hide ? "exclude" : "include" }; });   // Chorus's and Conductor's notices are hidden by default; the choice is remembered per browser
   const qs = useMemo(() => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(f)) if (v) p.set(k, k === "from" || k === "to" ? new Date(v).toISOString() : v); p.set("limit", "200"); return p.toString(); }, [f]);
   const log = useResource<MessageView[]>(`/messages?${qs}`, 20000);
   const projects = useResource<ProjectView[]>("/projects", 0);
@@ -39,7 +39,7 @@ export function Messages({ me, thread, initial, back }: { me: Me; thread: string
         <input id="f-from" type="date" value={f.from} onChange={set("from")} aria-label="From date" />
         <input id="f-to" type="date" value={f.to} onChange={set("to")} aria-label="To date" />
         <input id="f-q" type="search" placeholder="Text contains" value={f.q} onChange={set("q")} aria-label="Text contains" />
-        <label className="check"><input id="f-system" type="checkbox" checked={f.system === "exclude"} onChange={(e) => setF({ ...f, system: e.target.checked ? "exclude" : "include" })} /> Hide Chorus and Conductor notices<Help k="hide-system" /></label>
+        <label className="check"><input id="f-system" type="checkbox" checked={f.system === "exclude"} onChange={(e) => { setF({ ...f, system: e.target.checked ? "exclude" : "include" }); try { localStorage.setItem("chorus-hide-system", e.target.checked ? "1" : "0"); } catch { /* fine */ } }} /> Hide Chorus and Conductor notices<Help k="hide-system" /></label>
       </div>
       {log.error && <p className="err">{log.error}</p>}
       <div className="ch-table-wrap"><table className="ch-table messages">

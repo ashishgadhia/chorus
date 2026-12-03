@@ -243,10 +243,17 @@ export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string, auth?:
 /** The agent's container was signed in to claude.ai, or out of it, from its console by its owner or the creator: the record
  *  carries the sign-in and the note the connector would write, and bench says who did it. The credential itself never
  *  passes through Chorus; the container holds it. */
+/** The people a notice about one agent's container concerns: the person acting and the agent's owner; never every agent on the bench. */
+export async function concerned(ctx: Ctx, agent: AgentDoc, actor?: { name: string } | null): Promise<string[]> {
+  const owner = await ctx.store.people.findOne({ _id: agent.ownerId });
+  const names = [actor?.name, owner?.name].filter((n): n is string => !!n);
+  return names.length ? [...new Set(names)] : ["Everyone"];
+}
+
 export async function signedIn(ctx: Ctx, by: MemberRef, agent: AgentDoc, report: AuthReport): Promise<AuthInfo> {
   const auth = authInfo(ctx, report);
   await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { auth, note: { text: authNote(auth), at: ctx.now() } } });
-  await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], auth.ok ? `${by.name} signed ${agent.name} in to claude.ai${auth.expiresAt ? ` until ${auth.expiresAt.toISOString().slice(0, 10)}` : ""}.` : `${by.name} signed ${agent.name} out of claude.ai.`);
+  await systemNotice(ctx, CHORUS_SENDER, BENCH, await concerned(ctx, agent, by), auth.ok ? `${by.name} signed ${agent.name} in to claude.ai${auth.expiresAt ? ` until ${auth.expiresAt.toISOString().slice(0, 10)}` : ""}.` : `${by.name} signed ${agent.name} out of claude.ai.`);
   return auth;
 }
 

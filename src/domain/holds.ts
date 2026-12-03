@@ -8,7 +8,7 @@ import type { Filter } from "mongodb";
 import type { Ctx } from "./context.js";
 import { ChorusError, CHORUS_SENDER, BENCH, type AgentDoc, type MessageDoc, type PersonDoc, type Permission } from "./types.js";
 import { send, systemNotice } from "./messages.js";
-import { ref } from "./agents.js";
+import { ref, concerned } from "./agents.js";
 import { summarize, HANDOFF } from "./permission.js";
 
 export type Decision = "allow" | "deny";
@@ -56,7 +56,8 @@ export async function decidePermission(ctx: Ctx, by: PersonDoc, id: string, deci
   const resolution = handoff ? (decision === "allow" ? `handed back by ${by.name}${reason ? `: ${reason}` : ""}` : `not now, says ${by.name}${reason ? `: ${reason}` : ""}`) : decision === "allow" ? `allowed by ${by.name}` : `denied by ${by.name}${reason ? `: ${reason}` : ""}`;
   await ctx.store.messages.updateOne({ _id: id }, { $set: { "permission.decision": decision, "permission.decidedBy": by._id, "permission.decidedByName": by.name, "permission.decidedAt": now, "permission.reason": reason, "recipients.$[p].doneAt": now, "recipients.$[p].ackedAt": now, "recipients.$[p].deliveredAt": now, "recipients.$[p].resolution": resolution } }, { arrayFilters: [{ "p.kind": "person" }] });
   const what = summarize(m.permission.toolName, m.permission.input);
-  await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], handoff ? `${by.name} ${decision === "allow" ? `handed ${m.from.name}'s browser back` : `could not step into ${m.from.name}'s browser`} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.` : `${by.name} ${decision === "allow" ? "allowed" : "denied"} ${m.from.name} to run ${what} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.`);
+  const actingAgent = await ctx.store.agents.findOne({ _id: m.from.id });
+  await systemNotice(ctx, CHORUS_SENDER, BENCH, actingAgent ? await concerned(ctx, actingAgent, by) : [by.name], handoff ? `${by.name} ${decision === "allow" ? `handed ${m.from.name}'s browser back` : `could not step into ${m.from.name}'s browser`} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.` : `${by.name} ${decision === "allow" ? "allowed" : "denied"} ${m.from.name} to run ${what} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.`);
   await systemNotice(ctx, CHORUS_SENDER, m.projectName, [m.from.name], `${id}: ${resolution} (${what}).`, { re: m.re ?? id });
   return (await ctx.store.messages.findOne({ _id: id }))!;
 }

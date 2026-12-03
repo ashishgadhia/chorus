@@ -145,7 +145,10 @@ model, runs in the Chorus process on a timer and the change stream, holds no sta
 At `/console`, Google sign-in limited to the allowed domain and the admin list. The shell is a rail on the left with
 the views (collapsible to its icons; on a phone, a menu behind a button in a slim top bar) and a workspace that fills
 the rest; a drill-in (an agent's console, an agent, a project, a thread) is a page of its own with a way back, so the
-phone and the laptop are the same shape. Every admin action is a
+phone and the laptop are the same shape. A notice about one agent's container (its terminal, desk, browser, sign-in,
+a hold answered) is addressed to the people it concerns, the person acting and the agent's owner, and not to every
+agent on the bench; what concerns the bench (the roster, projects, settings) goes to Everyone. The log hides Chorus's
+and Conductor's notices by default, remembered per browser. Every admin action is a
 notice on bench.
 
 | View | Shows | Actions |
