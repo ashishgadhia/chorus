@@ -37,7 +37,20 @@ code.wrap { display: block; word-break: break-all; background: var(--sunk); bord
 .rail-collapsed .ch-nav a .badge { position: absolute; top: 2px; right: 6px; margin: 0; }
 .rail-collapsed .ch-rail-tools { flex-direction: column; align-items: center; }
 .ch-rail-toggle svg.flip { transform: rotate(180deg); }
+.ch-rail-sep { border-top: 1px solid var(--line); margin: 0.5rem 0.6rem; }
 .ch-rail-scrim { display: none; }
+/* the quick reference: seven screens with their words */
+.ch-guide .title .muted { max-width: 60ch; }
+.ch-guide-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.2rem; }
+.ch-guide-step { display: grid; grid-template-columns: minmax(13rem, 20rem) minmax(0, 1fr); gap: 1.2rem 1.6rem; align-items: start; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.1rem 1.2rem; }
+.ch-guide-step figure { margin: 0; }
+.ch-guide-step img { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--line-strong); }
+.ch-guide-step .text { display: grid; gap: 0.55rem; min-width: 0; }
+.ch-guide-step h2 { display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem; margin: 0; }
+.ch-guide-step .num { font-family: var(--font-mono); font-size: 0.8rem; width: 1.6rem; height: 1.6rem; border-radius: 999px; display: inline-grid; place-items: center; background: var(--spot-soft); color: var(--spot); }
+.ch-guide-step p { margin: 0; color: var(--muted); line-height: 1.55; }
+.ch-guide-step ul { margin: 0.2rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; color: var(--fg); line-height: 1.5; }
+@media (max-width: 760px) { .ch-guide-step { grid-template-columns: 1fr; } .ch-guide-step figure { max-width: 24rem; } }
 .ch-work { min-width: 0; display: grid; grid-template-rows: auto 1fr auto; }
 .ch-topbar { display: none; }
 .ch-brand { display: flex; align-items: center; gap: 0.6rem; color: var(--fg); text-decoration: none !important; }

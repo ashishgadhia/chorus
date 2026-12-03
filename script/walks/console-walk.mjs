@@ -85,7 +85,7 @@ const settle = (ms = 700) => new Promise((r) => setTimeout(r, ms));
 for (const theme of ["dark", "light"]) {
   await page.evaluateOnNewDocument((t) => { try { localStorage.setItem("chorus-theme", t); } catch {} }, theme);
   const suffix = theme === "dark" ? "" : "-light";
-  for (const view of ["dashboard", "messages", "governance", "usage", "agents", "projects", "invites", "dead-letters", "settings"]) {
+  for (const view of ["dashboard", "messages", "governance", "usage", "agents", "projects", "invites", "dead-letters", "settings", "guide"]) {
     await page.goto(`${BASE}/console#${view}`, { waitUntil: "networkidle0", timeout: 30000 });
     await settle();
     await page.screenshot({ path: `${OUT}/${P}console-${view}${suffix}.png`, fullPage: true });

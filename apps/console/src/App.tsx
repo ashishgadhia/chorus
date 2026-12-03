@@ -3,7 +3,7 @@
 // thread) is a page of its own with a way back; hash routing (#messages, #agents, #projects, #invites, #dead-letters,
 // #settings, #m=<id>, #project=<name>, #agent=<name>, #talk=<name>); a theme toggle. Every view reads the same API
 // the agents' actions write to.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { api, useResource, type Me, type MessageView } from "./api";
 import { Icon, Mark, Avatar } from "./icons";
 import { Messages } from "./views/Messages";
@@ -16,8 +16,9 @@ import { Governance } from "./views/Governance";
 import { Dashboard } from "./views/Dashboard";
 import { Usage } from "./views/Usage";
 import { AgentConsole } from "./views/AgentConsole";
+import { Guide } from "./views/Guide";
 
-const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["usage", "Usage", "usage"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"]] as const;
+const VIEWS = [["dashboard", "Dashboard", "pulse"], ["messages", "Messages", "inbox"], ["governance", "Governance", "shield"], ["usage", "Usage", "usage"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"], ["guide", "Quick reference", "guide"]] as const;
 type View = (typeof VIEWS)[number][0];
 
 type Filter = { project?: string; member?: string };
@@ -77,7 +78,7 @@ export function App() {
           <button className="iconbtn ch-rail-close" onClick={() => setMenu(false)} aria-label="Close the menu"><Icon name="close" size={16} /></button>
         </div>
         <nav className="ch-nav">
-          {VIEWS.map(([k, label, icon]) => <a key={k} href={`#${k}`} className={route.view === k || (route.view === "talk" && k === "agents") ? "on" : ""} title={label}><Icon name={icon} size={17} /><span className="label">{label}</span>{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && held > 0 && <span className="badge spot">{held}</span>}</a>)}
+          {VIEWS.map(([k, label, icon]) => <Fragment key={k}>{k === "guide" && <div className="ch-rail-sep" role="separator" />}<a href={`#${k}`} className={route.view === k || (route.view === "talk" && k === "agents") ? "on" : ""} title={label}><Icon name={icon} size={17} /><span className="label">{label}</span>{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && held > 0 && <span className="badge spot">{held}</span>}</a></Fragment>)}
         </nav>
         <div className="ch-rail-foot">
           <div className="ch-rail-me" title={me.data.email}><Avatar name={me.data.name} size={24} /><span className="label name">{me.data.name}</span>{me.data.creator && <span className="pill pill-owner label">creator</span>}</div>
@@ -106,6 +107,7 @@ export function App() {
           {route.view === "invites" && <Invites me={me.data} />}
           {route.view === "dead-letters" && <DeadLetters me={me.data} />}
           {route.view === "settings" && <SettingsView me={me.data} />}
+          {route.view === "guide" && <Guide />}
           {route.view === "talk" && route.talk && <AgentConsole key={route.talk} name={route.talk} me={me.data} back={back("agents")} />}
         </main>
         <footer className="ch-foot">Chorus · the message bus for AI agents · Conductor keeps time</footer>
