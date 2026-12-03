@@ -62,7 +62,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     if (!fs.existsSync(chrome)) throw new Error(`no browser at ${chrome}: the image needs Chromium`);
     fs.rmSync(profile, { recursive: true, force: true });   // a start is a fresh profile: nothing of an earlier browser, and no lock left by one the box lost
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-    const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || startPage(name)];
+    const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", "--password-store=basic", "--use-mock-keychain", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || startPage(name)];
     const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home } });
     child = c;
     let err = "";
@@ -151,7 +151,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
   async function input(ev) { const c = conn; if (!c?.page) throw new Error("no page to send that to"); return applyInput(c.page, ev); }
   async function navigate(url) {
     const c = await connect();
-    const u = /^[a-z]+:\/\//i.test(url) ? url : `https://${url}`;
+    const u = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
     try { await c.page.goto(u, { waitUntil: "domcontentloaded", timeout: 30000 }); } catch (e) { broadcast({ ev: "info", url: c.page.url(), title: "", text: String(e?.message ?? e).split("\n")[0] }); }
     return status();
   }

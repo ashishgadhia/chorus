@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-cer
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
 RUN mkdir -p /opt/chorus /home/node/work && chown -R node:node /opt/chorus /home/node
 COPY --from=deps --chown=node:node /opt/chorus/node_modules /opt/chorus/node_modules
-COPY --chown=node:node package/chorus-agent.mjs agent/terminal.mjs agent/desk.mjs agent/browser.mjs agent/entrypoint.sh /opt/chorus/
+COPY --chown=node:node package/chorus-agent.mjs agent/terminal.mjs agent/desk.mjs agent/browser.mjs agent/browser-tools.mjs agent/entrypoint.sh /opt/chorus/
 USER node
 WORKDIR /home/node
 ENV CHORUS_WORKDIR=/home/node/work CHORUS_DESK=/home/node/desk HOME=/home/node CHORUS_OPT=/opt/chorus CHROME_PATH=/usr/bin/chromium PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium PUPPETEER_SKIP_DOWNLOAD=1

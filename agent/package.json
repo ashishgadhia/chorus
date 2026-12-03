@@ -3,8 +3,10 @@
   "private": true,
   "description": "What runs beside the connector in an agent container: the daemon (the terminal, the desk and the browser over one outbound WebSocket; puppeteer-core drives the Chromium in the image). Installed in the image by agent/Dockerfile.",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "node-pty": "1.1.0",
     "puppeteer-core": "24.43.1",
-    "ws": "8.23.1"
+    "ws": "8.23.1",
+    "zod": "3.25.76"
   }
 }

@@ -18,6 +18,32 @@ beforeAll(async () => {
 afterAll(async () => { await h.stop(); });
 
 describe("holds for permissions", () => {
+  it("a handoff is a hold the owner answers by handing the browser back; the thread, the record and bench say so", async () => {
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "directive", text: "Go to site A and read the dashboard.", priority: "now" });
+    const c = await h.agentClient(token);
+    await h.call(c, "ack", { id: asked.body.id });
+    const r = await h.call(c, "handoff", { reason: "site A wants a sign-in", url: "https://a.example/login", waitSeconds: 1 }) as any;
+    expect(r.handedBack).toBe(false); expect(r.message).toMatch(/takes the controls on your Browser tab and hands back/);
+    const thread = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
+    const hold = thread.find((m) => m.permission);
+    expect(hold).toMatchObject({ kind: "request", from: "Canary", re: asked.body.id, text: `I need you in my browser: site A wants a sign-in (https://a.example/login) (for ${asked.body.id})` });
+    expect(hold.permission).toMatchObject({ toolName: "browser.handoff", summary: "your browser: site A wants a sign-in", pattern: "Browser(handoff)", decision: null, input: { reason: "site A wants a sign-in", url: "https://a.example/login" } });
+    expect((await h.api(creator, "GET", "/approvals")).body.some((m: any) => m.id === hold.id)).toBe(true);
+    const decided = await h.api(creator, "POST", `/messages/${hold.id}/permission`, { decision: "allow", reason: "signed in" });
+    expect(decided.status).toBe(200);
+    const after = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
+    expect(after.find((m) => m.id === hold.id).permission).toMatchObject({ decision: "allow", reason: "signed in" });
+    expect(after.find((m) => m.id === hold.id).resolution).toMatch(/^handed back by .*: signed in$/);
+    const notes = ((await h.api(creator, "GET", "/messages?project=bench&limit=50")).body as any[]).filter((m) => m.from === "Chorus").map((m) => m.text);
+    expect(notes.some((t) => /handed Canary's browser back in sandbox \(m-\d+\): signed in\./.test(t))).toBe(true);
+    const again = await h.call(c, "handoff", { reason: "one more code", waitSeconds: 0 }) as any;
+    expect(again.handedBack).toBe(false);
+    const open = ((await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[]).filter((m) => m.permission && !m.permission.decision);
+    for (const m of open) await h.api(creator, "POST", `/messages/${m.id}/permission`, { decision: "deny", reason: "test over" });
+    await h.call(c, "done", { id: asked.body.id, resolution: "read" });   // nothing left in flight for the tests that follow
+    await c.close();
+  });
+
   it("without an item in flight the ask is denied with the reason", async () => {
     const c = await h.agentClient(token);
     const r = await h.call(c, "ask", { tool_name: "Bash", input: { command: "ls" }, waitSeconds: 0 }) as any;

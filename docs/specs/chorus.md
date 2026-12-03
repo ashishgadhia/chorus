@@ -395,7 +395,19 @@ agent's own scripts reach the same browser on the port (`chorus-agent browser st
 `puppeteer.connect`), so a page the owner signed in to is the page the agent continues on. Stopping the browser
 clears its profile, and with it every sign-in made there. Starting, stopping, taking the controls and handing them
 back are notices on bench (controls idle thirty minutes are handed back; a disconnecting container hands them back);
-the frames are not recorded. Only the owner and the creator may open it.
+the frames are not recorded. Only the owner and the creator may open it. **The agent's browser tools** (built): Claude
+Code in the container has an MCP server of the container's own (`agent/browser-tools.mjs`, stdio, puppeteer-core over
+the DevTools port) with navigate, snapshot, click, type, fill, select, press, screenshot, wait, back and tabs; a
+snapshot is the page as words (title, address, the interactive elements marked with refs, the text) and the agent
+acts by ref; a screenshot is the page as a picture it can look at. The tools start the browser through the daemon's
+control port when none runs, so the page the agent works on is the page the owner sees. **The handoff** (built): when
+a page needs a person (a sign-in, a code, a captcha), the agent calls the `handoff` tool with the reason and the
+address; Chorus posts it as a hold (a request to the owner in the thread of the item in flight, `permission.toolName`
+`browser.handoff`) and waits up to fifty seconds; unanswered, the run is told to stop and wait, as for any hold. The
+card in the chat offers Open the browser and Hand back; Hand back there, on Governance, or on the Browser tab after
+taking the controls, answers the hold (allowed, "handed back by …"), bench says so, and the connector resumes the run
+in the same browser. Not now, with a reason, denies it. Headless runs allow the browser tools and the handoff by
+default (`mcp__browser`, `mcp__chorus__handoff`); the owner narrows them with `CHORUS_ALLOWED_TOOLS`.
 
 Where this lands: Trace gets one home, a container on his own box, signed in to claude.ai as Ashish with no API
 key in it, so every run draws on his seat and then the organization's usage credits (the sign-in has an end date

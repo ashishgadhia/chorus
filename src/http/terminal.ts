@@ -14,6 +14,7 @@ import type { Ctx } from "../domain/context.js";
 import { agentByToken } from "../domain/agents.js";
 import { sessionFromCookie } from "./auth.js";
 import { systemNotice } from "../domain/messages.js";
+import { handBack } from "../domain/holds.js";
 import { CHORUS_SENDER, BENCH, ChorusError, type AgentDoc, type PersonDoc, type AuthReport } from "../domain/types.js";
 
 export const IDLE_MS = 30 * 60000;
@@ -145,11 +146,12 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
       send(b.ws, { t: "status", state: st.running ? "open" : "stopped", text: st.running ? `${b.agent.name}'s browser` : `${b.agent.name}'s browser is not running.`, browser: st, controls: b.controls });
     } catch (e) { send(b.ws, { t: "status", state: "stopped", text: (e as Error).message, controls: b.controls }); }
   }
-  function give(b: BrowserViewer, why: string) {
+  function give(b: BrowserViewer, why: string, answerHolds = true) {
     if (!b.controls) return;
     b.controls = false;
     void notice(`${b.person.name} handed ${b.agent.name}'s browser back after ${minutes(Date.now() - b.tookAt)} min${why ? ` (${why})` : ""}.`);
     send(b.ws, { t: "controls", controls: false, text: why ? `Controls released: ${why}.` : "Controls handed back." });
+    if (answerHolds) handBack(ctx, b.person, b.agent._id, null).then((n) => { if (n) send(b.ws, { t: "info", text: `${n === 1 ? "The agent's handoff is" : `${n} handoffs are`} answered; its run resumes.` }); }).catch((e) => ctx.log.warn({ err: (e as Error).message }, "hand back failed"));   // a handoff the agent raised is answered by the hand-back
   }
   async function browserCommand(b: BrowserViewer, m: any) {
     const d = daemons.get(b.agent._id);
@@ -209,7 +211,7 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
         for (const [id, p] of pending) if (p.agentId === agent._id) { pending.delete(id); clearTimeout(p.timer); p.reject(new ChorusError(409, `${agent.name}'s container disconnected`, "no_daemon")); }
         for (const [id, s] of streams) if (s.agentId === agent._id) { streams.delete(id); s.fail(new ChorusError(409, `${agent.name}'s container disconnected`, "no_daemon")); }
         for (const v of [...viewers.values()]) if (v.agent._id === agent._id) { viewers.delete(v.sid!); v.sid = null; send(v.ws, { t: "status", state: "offline", text: `${agent.name}'s terminal disconnected. It reopens by itself when the container is back.` }); want(v); }
-        for (const b of bviewers.values()) if (b.agent._id === agent._id) { b.watching = false; give(b, "the container disconnected"); send(b.ws, { t: "status", state: "offline", text: `${agent.name}'s container disconnected. The view reconnects by itself when it is back.`, controls: false }); }
+        for (const b of bviewers.values()) if (b.agent._id === agent._id) { b.watching = false; give(b, "the container disconnected", false); send(b.ws, { t: "status", state: "offline", text: `${agent.name}'s container disconnected. The view reconnects by itself when it is back.`, controls: false }); }
       });
       ws.on("error", () => { /* close follows */ });
       const set = wanting.get(agent._id); if (set) { wanting.delete(agent._id); for (const v of set) openFor(v); }

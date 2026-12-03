@@ -175,6 +175,29 @@ describe("the browser", () => {
     } finally { v.close(); await sleep(100); }
   });
 
+  it("handing the browser back from the tab answers the agent's open handoff", async () => {
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "directive", text: "Sign in to site B and count the rows.", priority: "now" });
+    const c = await h.agentClient(token);
+    await h.call(c, "ack", { id: asked.body.id });
+    const r = await h.call(c, "handoff", { reason: "site B wants a sign-in", waitSeconds: 0 }) as any;
+    expect(r.handedBack).toBe(false);
+    const v = new WebSocket(`${wsBase()}/api/console/browser?agent=${agentId}`, { headers: { cookie: creator } });
+    const got = tap(v);
+    try {
+      await opened(v);
+      v.send(JSON.stringify({ t: "start" })); await got.wait((m) => m.t === "status" && m.state === "open");
+      v.send(JSON.stringify({ t: "take" })); await got.wait((m) => m.t === "controls" && m.controls);
+      v.send(JSON.stringify({ t: "give" })); await got.wait((m) => m.t === "controls" && !m.controls);
+      expect((await got.wait((m) => m.t === "info" && /handoff/.test(m.text ?? ""))).text).toMatch(/handoff is answered; its run resumes/);
+      const thread = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
+      const hold = thread.find((m) => m.permission);
+      expect(hold.permission).toMatchObject({ toolName: "browser.handoff", decision: "allow" });
+      expect(hold.resolution).toMatch(/^handed back by /);
+      v.send(JSON.stringify({ t: "stop" })); await got.wait((m) => m.t === "status" && m.state === "stopped");
+      await h.call(c, "done", { id: asked.body.id, resolution: "counted" });
+    } finally { v.close(); await c.close(); await sleep(100); }
+  });
+
   it("tells the viewer when the container goes away and, having the controls, hands them back on the record", async () => {
     const v = new WebSocket(`${wsBase()}/api/console/browser?agent=${agentId}`, { headers: { cookie: creator } });
     const got = tap(v);

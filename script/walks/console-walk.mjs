@@ -153,12 +153,20 @@ if (traceTok) {
   await page.screenshot({ path: `${OUT}/${P}console-talk-working.png` });
   // a permission hold: Trace's run asks for a tool outside its allowance; the ask lands in the thread with Allow and Deny; the creator allows, and the run has the word
   await tc.callTool({ name: "ack", arguments: { id: asked.body.id } });
+  const thread_refresh = async () => { await settle(3200); };   // the chat refreshes its thread every three seconds
   const asking = tc.callTool({ name: "ask", arguments: { tool_name: "Bash", input: { command: "npm test" }, tool_use_id: "walk-1", waitSeconds: 30 } });
   await settle(1500);
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("hold in the thread:", await page.evaluate(() => document.querySelector(".ch-permission .ask")?.textContent?.trim()), "| allow button:", await page.evaluate(() => !!document.querySelector("#hold-allow")));
   await page.screenshot({ path: `${OUT}/${P}console-talk-hold.png` });
   await page.click("#hold-allow"); await settle(1200);
+  // a handoff: Trace's run needs the owner in its browser; the card offers the browser and Hand back; handing back answers it
+  const handing = tc.callTool({ name: "handoff", arguments: { reason: "the dashboard wants a sign-in", url: "https://learn-dev.perscholas.org/login", waitSeconds: 30 } });
+  await settle(1500); await thread_refresh();
+  console.log("handoff in the thread:", await page.evaluate(() => document.querySelector(".ch-permission.open .ask")?.textContent?.trim()), "| open browser:", await page.evaluate(() => !!document.querySelector("#hold-open-browser")), "| hand back:", await page.evaluate(() => document.querySelector("#hold-allow")?.textContent?.trim()));
+  await page.screenshot({ path: `${OUT}/${P}console-talk-handoff.png` });
+  await page.click("#hold-allow"); await settle(1200);
+  const handed = await handing; console.log("handoff answered:", JSON.parse(handed.content[0].text).handedBack, "|", await page.evaluate(() => document.querySelector(".ch-permission.allow .word")?.textContent?.trim()));
   const word = JSON.parse((await asking).content.find((c) => c.type === "text").text);
   console.log("the run got the word:", word.behavior, "| in the thread:", await page.evaluate(() => document.querySelector(".ch-permission .word")?.textContent?.trim()));
   await tc.callTool({ name: "send", arguments: { project: "ai-native", to: [me], kind: "answer", text: "The gate is green on dev as of this morning: 212 tests, the labels gate included. I need the word on cutting RC-22, and whether the demo tenant should be refreshed first. The run as it finished (gate-run.png, attached).\n\n```\nnpm test → 212 passed\n```", re: asked.body.id, attachments: [capture.id] } });

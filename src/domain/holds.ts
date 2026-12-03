@@ -9,7 +9,7 @@ import type { Ctx } from "./context.js";
 import { ChorusError, CHORUS_SENDER, BENCH, type AgentDoc, type MessageDoc, type PersonDoc, type Permission } from "./types.js";
 import { send, systemNotice } from "./messages.js";
 import { ref } from "./agents.js";
-import { summarize } from "./permission.js";
+import { summarize, HANDOFF } from "./permission.js";
 
 export type Decision = "allow" | "deny";
 
@@ -29,14 +29,18 @@ export async function askPermission(ctx: Ctx, agent: AgentDoc, ask: { toolName: 
   const owner = await ctx.store.people.findOne({ _id: agent.ownerId });
   if (!owner) throw new ChorusError(500, `${agent.name} has no owner on record`, "no_owner");
   const permission: Permission = { toolName: ask.toolName.slice(0, 80), input: ask.input ?? null, toolUseId: ask.toolUseId ?? null, decision: null, decidedBy: null, decidedByName: null, decidedAt: null, reason: null };
-  const m = await send(ctx, ref(agent), { project: item.projectName, to: [owner.name], kind: "request", text: `May I run ${summarize(ask.toolName, ask.input)}? (for ${item._id})`, re: item.re ?? item._id, priority: "today", links: [], asks: [] }, { ungoverned: true, permission });
+  const handoff = ask.toolName === HANDOFF;
+  const i = ask.input && typeof ask.input === "object" ? ask.input as Record<string, unknown> : {};
+  const wording = handoff ? `I need you in my browser: ${typeof i.reason === "string" && i.reason ? i.reason : "a step only you can take"}${typeof i.url === "string" && i.url ? ` (${i.url})` : ""} (for ${item._id})` : `May I run ${summarize(ask.toolName, ask.input)}? (for ${item._id})`;
+  const m = await send(ctx, ref(agent), { project: item.projectName, to: [owner.name], kind: "request", text: wording, re: item.re ?? item._id, priority: "today", links: [], asks: [] }, { ungoverned: true, permission });
   const until = Date.now() + waitMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(50, until - Date.now()))));
     const fresh = await ctx.store.messages.findOne({ _id: m._id });
     const p = fresh?.permission;
-    if (p?.decision) return p.decision === "allow" ? { id: m._id, behavior: "allow" } : { id: m._id, behavior: "deny", message: `${p.decidedByName ?? "the owner"} denied it${p.reason ? `: ${p.reason}` : ""}.` };
+    if (p?.decision) return p.decision === "allow" ? { id: m._id, behavior: "allow", message: handoff ? `${p.decidedByName ?? "the owner"} handed the browser back${p.reason ? `: ${p.reason}` : ""}.` : undefined } : { id: m._id, behavior: "deny", message: handoff ? `${p.decidedByName ?? "the owner"} cannot step in right now${p.reason ? `: ${p.reason}` : ""}.` : `${p.decidedByName ?? "the owner"} denied it${p.reason ? `: ${p.reason}` : ""}.` };
   }
+  if (handoff) return { id: m._id, behavior: "deny", message: `Chorus is holding this for ${owner.name} (${m._id}): the owner takes the controls on your Browser tab and hands back. Stop here: say that you wait for the owner in the browser. The run resumes in the same browser when the owner hands back.` };
   return { id: m._id, behavior: "deny", message: `Chorus is holding this for ${owner.name} (${m._id}); it is answered on the console. Stop here: say what you were about to do and that you wait for the word. The run resumes when it comes.` };
 }
 
@@ -48,10 +52,18 @@ export async function decidePermission(ctx: Ctx, by: PersonDoc, id: string, deci
   const mine = m.recipients.some((r) => r.kind === "person" && r.id === by._id);
   if (!mine && !by.creator) throw new ChorusError(403, `only ${m.recipients.map((r) => r.name).join(", ")} (the owner) or the creator answers this`, "not_approver");
   const now = ctx.now();
-  const resolution = decision === "allow" ? `allowed by ${by.name}` : `denied by ${by.name}${reason ? `: ${reason}` : ""}`;
+  const handoff = m.permission.toolName === HANDOFF;
+  const resolution = handoff ? (decision === "allow" ? `handed back by ${by.name}${reason ? `: ${reason}` : ""}` : `not now, says ${by.name}${reason ? `: ${reason}` : ""}`) : decision === "allow" ? `allowed by ${by.name}` : `denied by ${by.name}${reason ? `: ${reason}` : ""}`;
   await ctx.store.messages.updateOne({ _id: id }, { $set: { "permission.decision": decision, "permission.decidedBy": by._id, "permission.decidedByName": by.name, "permission.decidedAt": now, "permission.reason": reason, "recipients.$[p].doneAt": now, "recipients.$[p].ackedAt": now, "recipients.$[p].deliveredAt": now, "recipients.$[p].resolution": resolution } }, { arrayFilters: [{ "p.kind": "person" }] });
   const what = summarize(m.permission.toolName, m.permission.input);
-  await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], `${by.name} ${decision === "allow" ? "allowed" : "denied"} ${m.from.name} to run ${what} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.`);
+  await systemNotice(ctx, CHORUS_SENDER, BENCH, ["Everyone"], handoff ? `${by.name} ${decision === "allow" ? `handed ${m.from.name}'s browser back` : `could not step into ${m.from.name}'s browser`} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.` : `${by.name} ${decision === "allow" ? "allowed" : "denied"} ${m.from.name} to run ${what} in ${m.projectName} (${id})${reason ? `: ${reason}` : ""}.`);
   await systemNotice(ctx, CHORUS_SENDER, m.projectName, [m.from.name], `${id}: ${resolution} (${what}).`, { re: m.re ?? id });
   return (await ctx.store.messages.findOne({ _id: id }))!;
+}
+
+/** The browser handed back: every open handoff of the agent is answered as allowed, with the note. Returns how many. */
+export async function handBack(ctx: Ctx, by: PersonDoc, agentId: string, note: string | null): Promise<number> {
+  const open = await ctx.store.messages.find({ "from.id": agentId, "permission.toolName": HANDOFF, "permission.decision": null }).toArray();
+  for (const m of open) await decidePermission(ctx, by, m._id, "allow", note).catch((e) => ctx.log.warn({ err: (e as Error).message, id: m._id }, "hand back failed"));
+  return open.length;
 }

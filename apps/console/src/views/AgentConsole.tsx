@@ -145,7 +145,7 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
                 {!mine && !system && <Avatar name={m.from} kind={m.fromKind} size={24} />}
                 <div className="bubble">
                   <div className="meta"><strong>{mine ? "You" : m.from}</strong> · {m.kind} · {fmt(m.createdAt)} · <span className="mono">{m.id}</span></div>
-                  {m.permission ? <PermissionAsk m={m} me={me} onDone={() => thread.reload()} /> : <Body text={m.text} onPath={mayTerminal ? showFile : undefined} />}
+                  {m.permission ? <PermissionAsk m={m} me={me} onDone={() => thread.reload()} onOpenBrowser={mayTerminal && agent?.daemon?.browser ? () => setMode("browser") : undefined} /> : <Body text={m.text} onPath={mayTerminal ? showFile : undefined} />}
                   <Attachments list={m.attachments} />
                   {m.links.length > 0 && <p className="links">{m.links.map((l) => <a key={l} href={l} target="_blank" rel="noreferrer">{l}</a>)}</p>}
                 </div>

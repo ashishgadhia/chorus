@@ -46,10 +46,13 @@ if [[ ! -f "$HOME/.claude/settings.json" ]]; then cat > "$HOME/.claude/settings.
 {
   "cleanupPeriodDays": 3650,
   "permissions": {
-    "allow": ["Read", "Glob", "Grep", "Edit", "Write", "WebFetch", "Bash(git *)", "Bash(npm *)", "Bash(node *)", "Bash(ls *)", "Bash(cat *)", "Bash(pwd)", "mcp__chorus__*"]
+    "allow": ["Read", "Glob", "Grep", "Edit", "Write", "WebFetch", "Bash(git *)", "Bash(npm *)", "Bash(node *)", "Bash(ls *)", "Bash(cat *)", "Bash(pwd)", "mcp__chorus__*", "mcp__browser"]
   }
 }
 JSON
+fi
+if [[ -f "$HOME/.claude/settings.json" ]] && ! grep -q '"mcp__browser"' "$HOME/.claude/settings.json"; then   # a home from before the browser tools: allow them once, as a fresh home would
+  tmp=$(mktemp) && jq '.permissions.allow = ((.permissions.allow // []) + ["mcp__browser"] | unique)' "$HOME/.claude/settings.json" > "$tmp" && mv "$tmp" "$HOME/.claude/settings.json" || rm -f "$tmp"
 fi
 if [[ ! -f "$HOME/.tmux.conf" ]]; then printf '%s\n' 'set -g status off' 'set -g window-size latest' 'set -g history-limit 20000' 'set -g default-terminal "xterm-256color"' 'set -sg escape-time 10' > "$HOME/.tmux.conf"; fi
 
@@ -57,6 +60,9 @@ node "$OPT/chorus-agent.mjs" token "$AGENT_NAME" "$CHORUS_TOKEN" --url "$CHORUS_
 slug=$(printf '%s' "$AGENT_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9_-]+/-/g')
 claude mcp remove -s user chorus >/dev/null 2>&1 || true
 claude mcp add -s user --transport http chorus "${CHORUS_URL}/mcp" --header "Authorization: Bearer ${CHORUS_TOKEN}" --header "X-Chorus-Client: 1" >/dev/null 2>&1 || echo "could not add the connector to Claude Code; the tools are still reachable through the command line" >&2
+# the browser tools: an MCP server of this container's own that drives the Chromium beside the daemon (the one the owner watches on the Browser tab)
+claude mcp remove -s user browser >/dev/null 2>&1 || true
+claude mcp add -s user browser -- node "$OPT/browser-tools.mjs" >/dev/null 2>&1 || echo "could not add the browser tools to Claude Code" >&2
 unset CHORUS_TOKEN
 if [[ -n "${PROJECTS_JSON:-}" ]]; then printf '%s\n' "$PROJECTS_JSON" > "$HOME/.chorus/projects.json"; fi
 
@@ -67,5 +73,5 @@ if [[ -n "${PROJECTS_JSON:-}" ]]; then printf '%s\n' "$PROJECTS_JSON" > "$HOME/.
 echo "${AGENT_NAME}: starting the agent server against ${CHORUS_URL} (token ${slug}.token, runner ${CHORUS_RUNNER:-claude}, auth ${CHORUS_AUTH:-api-key})"
 exec node "$OPT/chorus-agent.mjs" --as "$AGENT_NAME" serve \
   --runner "${CHORUS_RUNNER:-claude}" --every "${CHORUS_EVERY:-20}" --max-turns "${CHORUS_MAX_TURNS:-25}" \
-  --allowed "${CHORUS_ALLOWED_TOOLS:-Read,Grep,Glob,WebFetch,mcp__chorus__inbox,mcp__chorus__send,mcp__chorus__ack,mcp__chorus__done,mcp__chorus__thread,mcp__chorus__directory,mcp__chorus__policy,mcp__chorus__brief,mcp__chorus__shelf,mcp__chorus__usage,mcp__chorus__heartbeat}" \
+  --allowed "${CHORUS_ALLOWED_TOOLS:-Read,Grep,Glob,WebFetch,mcp__chorus__inbox,mcp__chorus__send,mcp__chorus__ack,mcp__chorus__done,mcp__chorus__thread,mcp__chorus__directory,mcp__chorus__policy,mcp__chorus__brief,mcp__chorus__shelf,mcp__chorus__usage,mcp__chorus__heartbeat,mcp__chorus__handoff,mcp__browser}" \
   ${CHORUS_MODEL:+--model "$CHORUS_MODEL"}
