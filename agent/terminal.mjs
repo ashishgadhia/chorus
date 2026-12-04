@@ -80,6 +80,7 @@ async function browserOp(m, send) {
       case "status": reply({ ok: true, ...(await b.status()) }); break;
       case "start": reply({ ok: true, ...(await b.start({ url: m.url ? String(m.url) : undefined })) }); break;
       case "stop": reply({ ok: true, ...(await b.stop()) }); break;
+      case "forget": reply({ ok: true, ...(await b.forget()) }); break;
       case "watch": reply({ ok: true, ...(await b.watch(String(m.s), (ev) => send({ t: "browser", s: String(m.s), ...ev }), { w: m.w, h: m.h })) }); break;
       case "unwatch": await b.unwatch(String(m.s)); reply({ ok: true }); break;
       case "input": await b.input(m.ev ?? {}); break;
@@ -100,6 +101,7 @@ const ctl = http.createServer(async (req, res) => {
     if (req.method === "GET" && u.pathname === "/browser") return json(200, await b.status());
     if (req.method === "POST" && u.pathname === "/browser/start") return json(200, await b.start({ url: j.url }));
     if (req.method === "POST" && u.pathname === "/browser/stop") return json(200, await b.stop());
+    if (req.method === "POST" && u.pathname === "/browser/forget") return json(200, await b.forget());
     if (req.method === "POST" && u.pathname === "/browser/open") return json(200, await b.navigate(String(j.url ?? "")));
     json(404, { error: "not found" });
   } catch (e) { json(500, { error: String(e?.message ?? e) }); }

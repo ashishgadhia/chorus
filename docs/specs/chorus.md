@@ -402,14 +402,15 @@ the seat's connectors, or writes to the out tray, and a laptop agent publishes p
 (built) is the Chromium inside the container, on a virtual display (Xvfb, an X server drawing into memory): a desktop
 browser with no screen anyone looks at, so every site, Google's sign-in first of all, sees an ordinary Chrome (headless
 Chrome announces itself and Google refuses it: a CAPTCHA, a phone prompt, then no callback). The daemon starts the
-display and the browser on a local debugging port (`agent/browser.mjs`; a fresh profile in a hidden folder of the home;
+display and the browser on a local debugging port (`agent/browser.mjs`; a profile in a hidden folder of the home, kept across starts and stops;
 with no Xvfb, on a laptop, the browser runs headless), and when the owner opens the
 tab (`/api/console/browser?agent=<id>`, the admin session) streams the page as frames through Chrome's own
 DevTools protocol and injects the owner's clicks, keys and typed lines once the owner has taken the controls. The
-agent's own scripts reach the same browser on the port (`chorus-agent browser start|status|open|stop`, or
+agent's own scripts reach the same browser on the port (`chorus-agent browser start|status|open|stop|forget`, or
 `puppeteer.connect`), so a page the owner signed in to is the page the agent continues on. Stopping the browser
-clears its profile, and with it every sign-in made there. Starting, stopping, taking the controls and handing them
-back are notices on bench (controls idle thirty minutes are handed back; a disconnecting container hands them back);
+keeps its profile, so a sign-in the owner made there outlives the task and the next run; Forget sign-ins (the tab, or
+`browser forget`) stops it and clears the profile with every sign-in in it. Starting, stopping, forgetting, taking the
+controls and handing them back are notices on bench (controls idle thirty minutes are handed back; a disconnecting container hands them back);
 the frames are not recorded. Only the owner and the creator may open it. **The agent's browser tools** (built): Claude
 Code in the container has an MCP server of the container's own (`agent/browser-tools.mjs`, stdio, puppeteer-core over
 the DevTools port) with navigate, snapshot, click, type, fill, select, press, screenshot, wait, back and tabs; a

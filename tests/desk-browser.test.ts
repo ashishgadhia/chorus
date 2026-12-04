@@ -33,7 +33,7 @@ function fakeDaemon(tok: string, features: { desk: boolean; browser: boolean } =
   const files = new Map<string, Buffer>([["desk/report.pdf", Buffer.from("%PDF-1.4 stand-in")], ["desk/notes/plan.md", Buffer.from("# plan\n\n- read first\n")], ["work/shot.png", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])], ["desk/page.html", Buffer.from("<h1>hi</h1><script>alert(1)</script>")]]);
   const dirs = new Set(["work", "desk", "desk/notes"]);
   const writes = new Map<string, { path: string; parts: Buffer[] }>();
-  const events: any[] = []; const watchers = new Set<string>(); let running = false; let url = "about:blank";
+  const events: any[] = []; const watchers = new Set<string>(); let running = false; let profile = false; let url = "about:blank";
   const ws = new WebSocket(`${wsBase()}/terminal/agent`, { headers: { authorization: `Bearer ${tok}` } });
   const send = (m: unknown) => ws.send(JSON.stringify(m));
   ws.on("open", () => send({ t: "hello", agent: "Canary", tmux: true, signin: true, ...features }));
@@ -53,10 +53,11 @@ function fakeDaemon(tok: string, features: { desk: boolean; browser: boolean } =
     }
     if (m.t === "browser") {
       const reply = (r: object) => { if (m.id) send({ t: "browser", id: m.id, ...r }); };
-      const st = () => ({ running, ours: running, url: running ? url : null, title: running ? "Example" : null, watchers: watchers.size, chrome: running ? "Chromium/130" : null });
+      const st = () => ({ running, ours: running, url: running ? url : null, title: running ? "Example" : null, watchers: watchers.size, chrome: running ? "Chromium/130" : null, profile });
       if (m.op === "status") return reply({ ok: true, ...st() });
-      if (m.op === "start") { running = true; url = m.url || "about:blank"; return reply({ ok: true, ...st() }); }
-      if (m.op === "stop") { running = false; watchers.clear(); return reply({ ok: true, ...st(), cleared: true }); }
+      if (m.op === "start") { running = true; profile = true; url = m.url || "about:blank"; return reply({ ok: true, ...st() }); }
+      if (m.op === "stop") { running = false; watchers.clear(); return reply({ ok: true, ...st(), cleared: false }); }   // the profile and its sign-ins stay
+      if (m.op === "forget") { running = false; profile = false; watchers.clear(); return reply({ ok: true, ...st(), cleared: true }); }
       if (m.op === "watch") { if (!running) return reply({ error: "the browser is not running: start it first", status: 500 }); watchers.add(m.s); reply({ ok: true, ...st() }); send({ t: "browser", s: m.s, ev: "info", url, title: "Example" }); send({ t: "browser", s: m.s, ev: "frame", data: FRAME, w: 1280, h: 800 }); return; }
       if (m.op === "unwatch") { watchers.delete(m.s); return reply({ ok: true }); }
       if (m.op === "input") { events.push(m.ev); return; }
@@ -180,13 +181,17 @@ describe("the browser", () => {
     expect((await got.wait((m) => m.t === "controls")).controls).toBe(false);
     v.send(JSON.stringify({ t: "stop" }));
     const off = await got.wait((m) => m.t === "status" && m.state === "stopped");
-    expect(off.browser.cleared).toBe(true); expect(off.text).toMatch(/profile cleared/);
+    expect(off.browser.cleared).toBe(false); expect(off.browser.profile).toBe(true); expect(off.text).toMatch(/sign-ins are kept/);   // a stop keeps the sign-ins for the next start
+    v.send(JSON.stringify({ t: "forget" }));
+    const gone = await got.wait((m) => m.t === "status" && m.state === "stopped" && m.browser?.cleared === true);
+    expect(gone.browser.profile).toBe(false); expect(gone.text).toMatch(/profile cleared: every sign-in forgotten/);
     await sleep(150);
     const notes = await bench();
     expect(notes.some((t) => /started Canary's browser\./.test(t))).toBe(true);
     expect(notes.some((t) => /took the controls of Canary's browser\./.test(t))).toBe(true);
     expect(notes.some((t) => /handed Canary's browser back after \d+ min\./.test(t))).toBe(true);
-    expect(notes.some((t) => /stopped Canary's browser; its profile was cleared\./.test(t))).toBe(true);
+    expect(notes.some((t) => /stopped Canary's browser; its sign-ins are kept\./.test(t))).toBe(true);
+    expect(notes.some((t) => /forgot Canary's browser sign-ins; its profile was cleared\./.test(t))).toBe(true);
     } finally { v.close(); await sleep(100); }
   });
 

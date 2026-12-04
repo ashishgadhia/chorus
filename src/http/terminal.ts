@@ -33,7 +33,7 @@ export interface SigninAnswer { state: "url" | "done" | "error" | "cancelled" | 
 export type SigninOp = "start" | "code" | "cancel" | "logout" | "status";
 const ASK_MS: Record<SigninOp, number> = { start: 30000, code: 120000, cancel: 10000, logout: 30000, status: 30000 };
 /** What the daemon says about the container's browser. */
-export interface BrowserStatus { running: boolean; ours: boolean; url: string | null; title: string | null; watchers: number; chrome: string | null; cleared?: boolean }
+export interface BrowserStatus { running: boolean; ours: boolean; url: string | null; title: string | null; watchers: number; chrome: string | null; cleared?: boolean; profile?: boolean; display?: string | null }
 export interface DeskEntry { name: string; kind: "file" | "dir"; size: number; mtime: string; type?: string }
 
 const daemons = new Map<string, Daemon>();          // by agent id: the one daemon per container
@@ -167,7 +167,8 @@ export function attachTerminal(server: Server, ctx: Ctx): void {
       try { st = answer(await ask(b.agent._id, "browser", "start", { ...(m.url ? { url: String(m.url).slice(0, 2000) } : {}) }, 45000)); }
       catch (e) { send(b.ws, { t: "status", state: "stopped", text: (e as Error).message, controls: b.controls }); return; }
       void notice(`${b.person.name} started ${b.agent.name}'s browser.`, b.agent, b.person); send(b.ws, { t: "status", state: st.running ? "starting" : "stopped", text: st.running ? "Started; opening the view…" : "It did not start.", browser: st, controls: b.controls }); if (st.running) await watchFor(b); return; }
-    if (m.t === "stop") { give(b, "the browser was stopped"); const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "stop", {}, 30000)); b.watching = false; void notice(`${b.person.name} stopped ${b.agent.name}'s browser; its profile was cleared.`, b.agent, b.person); send(b.ws, { t: "status", state: "stopped", text: `${b.agent.name}'s browser is stopped and its profile cleared.`, browser: st, controls: false }); return; }
+    if (m.t === "stop") { give(b, "the browser was stopped"); const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "stop", {}, 30000)); b.watching = false; void notice(`${b.person.name} stopped ${b.agent.name}'s browser; its sign-ins are kept.`, b.agent, b.person); send(b.ws, { t: "status", state: "stopped", text: `${b.agent.name}'s browser is stopped; its sign-ins are kept until you forget them.`, browser: st, controls: false }); return; }
+    if (m.t === "forget") { give(b, "the browser was stopped"); const st: BrowserStatus = answer(await ask(b.agent._id, "browser", "forget", {}, 45000)); b.watching = false; void notice(`${b.person.name} forgot ${b.agent.name}'s browser sign-ins; its profile was cleared.`, b.agent, b.person); send(b.ws, { t: "status", state: "stopped", text: st.cleared ? `${b.agent.name}'s browser is stopped and its profile cleared: every sign-in forgotten.` : `${b.agent.name}'s browser is stopped; the profile could not be cleared yet. Forget again in a moment.`, browser: st, controls: false }); return; }
     if (m.t === "status") { const st = answer(await ask(b.agent._id, "browser", "status", {}, 15000)); send(b.ws, { t: "status", state: st.running ? (b.watching ? "open" : "idle") : "stopped", text: st.running ? `${b.agent.name}'s browser` : `${b.agent.name}'s browser is not running.`, browser: st, controls: b.controls }); }
   }
   function closeBrowserViewer(b: BrowserViewer, why: string) {

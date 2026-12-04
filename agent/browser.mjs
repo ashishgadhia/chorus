@@ -4,8 +4,9 @@
 // frames and injects the owner's clicks and keys, through Chrome's own DevTools protocol. The agent's scripts use
 // the same browser by connecting to the port (puppeteer.connect({ browserURL: "http://127.0.0.1:9222" })), so a page
 // the owner signed in to is the page the agent continues on. The profile lives in a hidden folder of the home and is
-// wiped when the browser is stopped, so a sign-in made here is short-lived and visible: starting, stopping and
-// taking the controls are notices on bench, posted by Chorus.
+// kept across starts and stops, so a sign-in the owner makes here outlives the task and the next run, until the owner
+// forgets it (Forget sign-ins stops the browser and clears the profile): starting, stopping, forgetting and taking the
+// controls are notices on bench, posted by Chorus.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +26,10 @@ export function launchArgs({ display, port, profile, url, w, h }) {
     "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", "--password-store=basic", "--use-mock-keychain",
     `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${size.w},${size.h}`, "--lang=en-US", url,
   ];
+}
+/** Chromium's singleton files in a profile no browser holds (one the box lost) are cleared; the profile, with its sign-ins, stays. */
+export function clearStaleProfileLocks(profile) {
+  for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) { try { fs.rmSync(path.join(profile, f), { force: true }); } catch { /* fine */ } }
 }
 /** A display's lock and socket left by an X server that is gone (a box lost mid-run) are cleared; a live one is left alone. */
 export function clearStaleDisplay(num, tmp = "/tmp") {
@@ -94,14 +99,14 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     let url = null, title = null;
     if (conn?.page) { try { url = conn.page.url(); title = await conn.page.title(); } catch { /* gone */ } }
     else if (v) { const p = (await pages()).at(-1); if (p) { url = p.url; title = p.title; } }
-    return { running: !!v, ours: !!child, url, title, watchers: conn ? conn.watchers.size : 0, chrome: v?.Browser ?? null, display: xvfb ? `:${displayNum}` : null };
+    return { running: !!v, ours: !!child, url, title, watchers: conn ? conn.watchers.size : 0, chrome: v?.Browser ?? null, display: xvfb ? `:${displayNum}` : null, profile: fs.existsSync(path.join(profile, "Default")) };
   }
 
   async function start({ url } = {}) {
     if (await version()) { if (url) await navigate(url); return status(); }
     if (!fs.existsSync(chrome)) throw new Error(`no browser at ${chrome}: the image needs Chromium`);
-    fs.rmSync(profile, { recursive: true, force: true });   // a start is a fresh profile: nothing of an earlier browser, and no lock left by one the box lost
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+    clearStaleProfileLocks(profile);   // nothing answers on the port, so a lock left by a browser the box lost is stale; the sign-ins stay
     const display = await startDisplay();
     const args = launchArgs({ display, port, profile, url: url || startPage(name) });
     const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home, ...(display ? { DISPLAY: display } : {}) } });
@@ -123,10 +128,16 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     const c = child;
     if (c) { child = null; try { c.kill("SIGTERM"); } catch { /* gone */ } await new Promise((r) => { const t = setTimeout(() => { try { c.kill("SIGKILL"); } catch { /* gone */ } r(); }, 5000); c.once("exit", () => { clearTimeout(t); r(); }); }); }
     else if (await version()) { await new Promise((r) => execFile("pkill", ["-f", `--remote-debugging-port=${port}`], () => r())); await sleep(800); }   // one the agent started itself
-    let cleared = false;   // the profile, and with it every sign-in made in this browser; Chromium may still be writing as it dies, so the wipe is retried
-    for (let i = 0; i < 12 && !cleared; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); cleared = !fs.existsSync(profile); } catch { /* still being written */ } if (!cleared) await sleep(300); }
     stopDisplay();
-    log(cleared ? "browser stopped, profile cleared" : "browser stopped; the profile could not be cleared yet (the next start clears it)");
+    log("browser stopped; the profile and its sign-ins are kept");
+    return { ...(await status()), cleared: false };
+  }
+  /** Stop, then clear the profile and with it every sign-in made in this browser; Chromium may still be writing as it dies, so the wipe is retried. */
+  async function forget() {
+    await stop();
+    let cleared = false;
+    for (let i = 0; i < 12 && !cleared; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); cleared = !fs.existsSync(profile); } catch { /* still being written */ } if (!cleared) await sleep(300); }
+    log(cleared ? "profile cleared: every sign-in forgotten" : "the profile could not be cleared yet; forget again in a moment");
     return { ...(await status()), cleared };
   }
 
@@ -200,5 +211,5 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
   }
   async function close() { await drop(); }
 
-  return { profile, status, start, stop, watch, unwatch, input, navigate, close };
+  return { profile, status, start, stop, forget, watch, unwatch, input, navigate, close };
 }

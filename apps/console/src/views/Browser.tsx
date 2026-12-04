@@ -1,11 +1,11 @@
 // The Browser tab: the Chromium inside the agent's container, shown as the frames its daemon streams and driven from
 // here once the person takes the controls. Pointer and keys on the stage go to the page scaled to its size; a Type
 // box sends a whole line (a password, a code) without the keystroke dance; the address bar navigates. Start and Stop
-// own the browser's life; Stop clears its profile. Everything a person does here is a notice on bench, by Chorus.
+// own the browser's life; Stop keeps its profile and sign-ins, Forget sign-ins clears them. Everything a person does here is a notice on bench, by Chorus.
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
 
-interface BStatus { running: boolean; ours?: boolean; url: string | null; title: string | null; watchers?: number; chrome?: string | null }
+interface BStatus { running: boolean; ours?: boolean; url: string | null; title: string | null; watchers?: number; chrome?: string | null; profile?: boolean; display?: string | null }
 const shown = (u: string | null | undefined) => !u || u === "about:blank" || u.startsWith("data:") ? "" : u;   // the start page and a blank page show as an empty address bar
 type State = "connecting" | "open" | "idle" | "starting" | "stopped" | "offline" | "closed";
 
@@ -75,8 +75,9 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
       <div className="ch-browser-bar">
         <form onSubmit={go}><input id="browser-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={running ? "address, then Go" : "address to open, then Start"} aria-label="Address" disabled={!online} spellCheck={false} />{running && <button className="btn small" type="submit" disabled={!url.trim()}>Go</button>}</form>
         {running
-          ? <button className="btn small" id="browser-stop" onClick={() => sendRef.current({ t: "stop" })} disabled={!online} title="Stop the browser and clear its profile, with every sign-in made in it"><Icon name="pause" size={12} />Stop</button>
+          ? <button className="btn small" id="browser-stop" onClick={() => sendRef.current({ t: "stop" })} disabled={!online} title="Stop the browser; its sign-ins are kept for the next start"><Icon name="pause" size={12} />Stop</button>
           : <button className="btn small" id="browser-start" onClick={() => { setState("starting"); setText("Starting…"); sendRef.current({ t: "start", ...(url.trim() ? { url: url.trim() } : {}) }); }} disabled={!online || state === "starting"} title="Start Chromium in the container"><Icon name="play" size={12} />Start</button>}
+        {online && (running || status?.profile) && <button className="btn small" id="browser-forget" onClick={() => sendRef.current({ t: "forget" })} title="Stop the browser and clear its profile, with every sign-in made in it"><Icon name="revoke" size={12} />Forget sign-ins</button>}
         {running && (controls
           ? <button className="btn small" id="browser-give" onClick={() => sendRef.current({ t: "give" })}><Icon name="check" size={12} />Hand back</button>
           : <button className="btn small" id="browser-take" onClick={() => { take(); setTimeout(() => stage.current?.focus(), 50); }} title="Your clicks and keys go to the page until you hand back; a click on the page takes them too"><Icon name="key" size={12} />Take the controls</button>)}
