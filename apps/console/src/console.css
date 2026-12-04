@@ -39,15 +39,21 @@ code.wrap { display: block; word-break: break-all; background: var(--sunk); bord
 .rail-collapsed .ch-rail-tools { flex-direction: column; align-items: center; }
 .ch-rail-toggle svg.flip { transform: rotate(180deg); }
 .ch-rail-sep { border-top: 1px solid var(--line); margin: 0.5rem 0.6rem; }
-.ch-rail-signout { gap: 0.4rem; padding-inline: 0.55rem 0.7rem; } .ch-rail-signout .label { font-size: 0.82rem; }   /* the console's own sign-out says so, in words, while the menu is open */
+.ch-rail-signout { gap: 0.4rem; padding-inline: 0.55rem 0.7rem; } .ch-rail-signout .label { font-size: 0.82rem; white-space: nowrap; }   /* the console's own sign-out says so, in words, while the menu is open */
 /* the activity line in the agent console's header, on every tab; the toast when an answer lands elsewhere */
-.ch-activity { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--muted); min-width: 0; flex-wrap: wrap; }
+/* the activity line is a pill that stands apart from the tabs and buttons around it: amber and pulsing while the run works or
+   needs a person, green once it has answered, plain while nothing is on */
+.ch-activity { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; color: var(--fg); min-width: 0; flex-wrap: wrap; padding: 0.3rem 0.8rem; border-radius: 999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .ch-activity .mono { font-size: 0.78rem; }
 .ch-activity .page { color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; display: inline-block; vertical-align: bottom; }
-.ch-activity.hold { color: var(--spot); }
-.ch-activity.done { color: var(--signal); }
-.ch-activity .dots { display: inline-flex; gap: 2px; } .ch-activity .dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.4; animation: ch-dot 1.2s infinite; } .ch-activity .dots i:nth-child(2) { animation-delay: 0.2s; } .ch-activity .dots i:nth-child(3) { animation-delay: 0.4s; }
+.ch-activity .link.small { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.ch-activity.working { background: var(--spot-soft); box-shadow: inset 0 0 0 1px var(--spot); animation: ch-glow 2.2s ease-in-out infinite; }
+.ch-activity.hold { background: var(--spot-soft); color: var(--spot); font-weight: 600; box-shadow: inset 0 0 0 1px var(--spot); animation: ch-glow 1.4s ease-in-out infinite; }
+.ch-activity.done { background: var(--signal-soft); color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+.ch-activity .dots { display: inline-flex; gap: 2px; } .ch-activity .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--spot); opacity: 0.4; animation: ch-dot 1.2s infinite; } .ch-activity .dots i:nth-child(2) { animation-delay: 0.2s; } .ch-activity .dots i:nth-child(3) { animation-delay: 0.4s; }
 @keyframes ch-dot { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes ch-glow { 0%, 100% { box-shadow: inset 0 0 0 1px var(--spot), 0 0 0 0 var(--spot-soft); } 50% { box-shadow: inset 0 0 0 1px var(--spot), 0 0 0 7px var(--spot-soft); } }
+@media (prefers-reduced-motion: reduce) { .ch-activity, .ch-activity .dots i { animation: none; } }
 .ch-toast { position: fixed; left: 50%; bottom: max(1rem, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.6rem 0.55rem 0.9rem; background: var(--raised); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 999px; box-shadow: var(--shadow); font-size: 0.9rem; max-width: calc(100vw - 2rem); }
 .ch-toast > svg { color: var(--signal); }
 .ch-rail-scrim { display: none; }
