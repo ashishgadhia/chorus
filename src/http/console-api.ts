@@ -4,7 +4,7 @@ import express, { type Router, type Request, type Response, type NextFunction } 
 import { z } from "zod";
 import type { Ctx } from "../domain/context.js";
 import { requireAdmin, requireCreator } from "./auth.js";
-import { daemonsOnline, askDaemon } from "./terminal.js";
+import { daemonsOnline, askDaemon, browserStatus } from "./terminal.js";
 import { mountDesk } from "./desk.js";
 import { rawFileBody, uploadMeta, sendFile } from "./files.js";
 import { putFile, getFile, dropFile } from "../domain/files.js";
@@ -12,6 +12,7 @@ import { decidePermission } from "../domain/holds.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { listArtifacts, artifactView, promoteArtifact } from "../domain/artifacts.js";
+import { summarize, HANDOFF } from "../domain/permission.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
 import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
@@ -102,6 +103,25 @@ export function consoleApi(ctx: Ctx): Router {
   // credential; or signs it out. Nothing but that one-time code passes through here, and it is not kept.
   const mine = (req: Request, a: AgentDoc) => { if (!req.session!.person.creator && a.ownerId !== req.session!.person._id) throw new ChorusError(403, "only the agent's owner or the creator may do that", "owner_only"); return a; };
   mountDesk(r, ctx, async (req) => mine(req, await agentOr404(req.params.id)));   // the desk: list, read, put, make, remove
+  // what the agent is doing right now, for the line in its console's header on every tab: the item it is working on (the
+  // progress its run streams), a hold waiting for a person (a handoff first of all), its latest answer, and, for the owner
+  // or the creator, the page its browser is on. Polled every few seconds while the console is open.
+  r.get("/agents/:id/activity", wrap(async (req, res) => {
+    const a = await agentOr404(req.params.id);
+    const now = ctx.now().getTime();
+    const open = await ctx.store.messages.find({ system: { $ne: true }, kind: { $in: ["directive", "request", "question"] }, recipients: { $elemMatch: { id: a._id, doneAt: null } } }).sort({ createdAt: -1 }).limit(10).toArray();
+    const w = open.find((m) => m.progress && m.progress.byId === a._id && now - new Date(m.progress.at).getTime() < 10 * 60 * 1000);
+    const working = w ? { id: w._id, root: w.re ?? w._id, project: w.projectName, from: w.from.name, text: (w.progress!.text || "").slice(-200), step: w.progress!.step, at: new Date(w.progress!.at).toISOString() } : null;
+    const h = await ctx.store.messages.find({ "from.id": a._id, kind: "request", permission: { $ne: null }, "permission.decision": null }).sort({ createdAt: -1 }).limit(1).next();
+    const hold = h ? { id: h._id, root: h.re ?? h._id, project: h.projectName, summary: summarize(h.permission!.toolName, h.permission!.input), handoff: h.permission!.toolName === HANDOFF, at: h.createdAt.toISOString() } : null;
+    const last = await ctx.store.messages.find({ "from.id": a._id, kind: "answer" }).sort({ createdAt: -1 }).limit(1).next();
+    const lastAnswer = last ? { id: last._id, root: last.re ?? last._id, project: last.projectName, to: last.recipients.map((x) => x.name), at: last.createdAt.toISOString() } : null;
+    let browser: { url: string | null; title: string | null } | null = null;
+    if (req.session!.person.creator || a.ownerId === req.session!.person._id) {
+      try { const st = await Promise.race([browserStatus(a._id), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("slow")), 3000))]); browser = st.running ? { url: st.url, title: st.title } : null; } catch { browser = null; }
+    }
+    res.json({ working, hold, lastAnswer, browser, at: new Date(now).toISOString() });
+  }));
   // the agent's artifacts: its ledger, newest first; a page in its out tray opens through the desk (the owner or the creator)
   const opens = (a: ReturnType<typeof artifactView>) => ({ ...a, open: a.url ?? (a.path ? `/api/console/agents/${encodeURIComponent(a.byId)}/desk/file?path=${encodeURIComponent(a.path)}` : null) });
   r.get("/agents/:id/artifacts", wrap(async (req, res) => {

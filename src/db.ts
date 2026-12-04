@@ -70,6 +70,7 @@ async function ensureIndexes(s: Store) {
     { key: { seq: 1 }, unique: true },
   ]);
   await s.files.createIndexes([{ key: { messageId: 1 } }, { key: { projectId: 1, createdAt: -1 } }, { key: { "by.id": 1, messageId: 1 } }]);
+  await s.messages.createIndex({ "from.id": 1, kind: 1, createdAt: -1 });   // the agent's latest answer and its open holds, for the activity line
   await s.artifacts.createIndexes([{ key: { "by.id": 1, createdAt: -1 } }, { key: { projectId: 1, createdAt: -1 } }, { key: { projectId: 1, url: 1 } }, { key: { projectId: 1, "by.id": 1, path: 1 } }]);
 }
 

@@ -4,7 +4,7 @@
 // dictates into the input) and voice out (answers read aloud, when switched on). Opened from the dashboard, the
 // roster, or #talk=<agent>.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, useResource, fmt, type Me, type MessageView, type AgentView } from "../api";
+import { api, useResource, fmt, type Me, type MessageView, type ActivityView, type AgentView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
 import { hostIcon, hostDetail } from "../host";
@@ -42,6 +42,23 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
   const signedInHere = !!agent?.auth?.ok && agent.auth.method === "claude.ai";          // a sign-in made from the console or the terminal, which can be ended from here
   const [speak, setSpeak] = useState<boolean>(() => { try { return localStorage.getItem("chorus-speak") === "1"; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem("chorus-speak", speak ? "1" : "0"); } catch { /* fine */ } }, [speak]);
+
+  // what the agent is doing right now, on every tab: the item its run is on, a hold waiting for a person, its latest answer;
+  // when an answer lands while the person is on another tab, a toast says so and opens it
+  const activity = useResource<ActivityView>(agent ? `/agents/${encodeURIComponent(agent.id)}/activity` : null, 4000);
+  const act = activity.data;
+  const seenAnswer = useRef<string | null | undefined>(undefined);
+  const [toast, setToast] = useState<{ id: string; root: string; project: string } | null>(null);
+  useEffect(() => {
+    if (!act) return;
+    const id = act.lastAnswer?.id ?? null;
+    if (seenAnswer.current === undefined) { seenAnswer.current = id; return; }   // the first look sets the mark; only a new answer from then on
+    if (id && id !== seenAnswer.current) { seenAnswer.current = id; if (mode !== "chat" || root !== act.lastAnswer!.root) setToast({ id, root: act.lastAnswer!.root, project: act.lastAnswer!.project }); }
+  }, [act, mode, root]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 15000); return () => clearTimeout(t); }, [toast]);
+  const openAnswer = (to: { root: string; project: string }) => { setProject(to.project); setRoot(to.root); setFresh(false); setMode("chat"); setToast(null); };
+  const ago = (iso: string) => { const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`; };
+  const pageWords = act?.browser ? (act.browser.title || act.browser.url || "").slice(0, 60) : "";
 
   // the latest thread the person started with this agent in this project
   const recent = useResource<MessageView[]>(agent && project ? `/messages?project=${encodeURIComponent(project)}&member=${encodeURIComponent(name)}&limit=100` : null, 0);
@@ -134,8 +151,12 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
             <div className="ch-tabs" role="tablist"><button role="tab" aria-selected={kind === "question"} className={kind === "question" ? "on" : ""} onClick={() => setKind("question")}>Ask</button><button role="tab" aria-selected={kind === "directive"} className={kind === "directive" ? "on" : ""} onClick={() => setKind("directive")} title="A directive is an instruction; it carries weight from you">Direct</button></div>
             <button className="link small" onClick={() => { setRoot(null); setFresh(true); }} disabled={!root}>New conversation</button>
           </>}
-          {agent?.lastSeen && <span className="faint small">seen {fmt(agent.lastSeen)}</span>}
+          {act?.hold ? <span className="ch-activity hold" id="console-activity"><Icon name="key" size={12} />{act.hold.handoff ? "needs you in its browser" : "waits for your word"}{act.hold.handoff && mayTerminal && agent?.daemon?.browser ? <button className="link small" onClick={() => setMode("browser")}>Open the browser</button> : <button className="link small" onClick={() => openAnswer({ root: act.hold!.root, project: act.hold!.project })}>Open the thread</button>}</span>
+          : act?.working ? <span className="ch-activity working" id="console-activity"><span className="dots"><i /><i /><i /></span>working on <span className="mono">{act.working.id}</span>{pageWords ? <> · in the browser: <span className="page">{pageWords}</span></> : act.working.step ? <> · <span className="mono step">{act.working.step}</span></> : null} · {ago(act.working.at)}</span>
+          : act?.lastAnswer && Date.now() - new Date(act.lastAnswer.at).getTime() < 10 * 60 * 1000 ? <span className="ch-activity done" id="console-activity"><Icon name="check" size={12} />answered <span className="mono">{act.lastAnswer.id}</span> · {ago(act.lastAnswer.at)}{(mode !== "chat" || root !== act.lastAnswer.root) && <button className="link small" onClick={() => openAnswer(act.lastAnswer!)}>Open the answer</button>}</span>
+          : agent?.lastSeen ? <span className="faint small" id="console-activity">seen {fmt(agent.lastSeen)}</span> : null}
         </div>
+        {toast && <div className="ch-toast" role="status" id="console-toast"><Icon name="check" size={14} /><span>{name} answered</span><button className="btn small" onClick={() => openAnswer(toast)}>Open the answer</button><button className="iconbtn" aria-label="Dismiss" onClick={() => setToast(null)}><Icon name="close" size={12} /></button></div>}
         {mode === "chat" && <>
         <div className="ch-chat">
           {!root && !turns.length && <div className="ch-empty"><span className="glyph"><Icon name="thread" size={22} /></span><strong>{agent ? `Talk to ${name}.` : "Loading…"}</strong><span>{agent?.state === "active" ? `What you write is a question or a directive on the bus; the answer lands here. ${agent.client?.host?.kind === "container" ? `${name} runs in a container and answers within its polling interval.` : agent.client?.host?.kind === "laptop" ? `${name} runs on a laptop and answers at its next session start.` : "An agent in a container answers within its polling interval; one on a laptop at its next session start."}` : "This agent is not active; it will read your message when it is."}</span></div>}
@@ -157,7 +178,7 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
           {waiting && (() => { const p = turns[turns.length - 1]!.progress; return (
             <div className="turn theirs working" id="console-working"><Avatar name={name} kind="agent" size={24} /><div className="bubble">
               {p?.text && <Body text={p.text} />}
-              <span className="line"><span className="dots"><i /><i /><i /></span> {p?.step ? <span className="mono step">{p.step}</span> : <span>{name} is working on it</span>}</span>
+              <span className="line"><span className="dots"><i /><i /><i /></span> {p?.step ? <span className="mono step">{p.step}</span> : <span>{name} is working on it</span>}{pageWords && <span className="faint"> · in the browser: {pageWords}</span>}</span>
             </div></div>); })()}
           <div ref={endRef} />
         </div>

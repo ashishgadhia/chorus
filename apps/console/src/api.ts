@@ -41,6 +41,8 @@ export interface MessageView {
   attachments?: Array<{ id: string; name: string; type: string; size: number }>;   // files the sender uploaded and named on the message
   permission?: { toolName: string; input: unknown; summary: string; pattern: string; decision: "allow" | "deny" | null; decidedBy: string | null; decidedAt: string | null; reason: string | null } | null;   // a hold: the run asks for a tool; the owner's word
 }
+/** What an agent is doing right now, for the line in its console's header: the item its run is on, a hold waiting for a person, its latest answer, its browser's page. */
+export interface ActivityView { working: { id: string; root: string; project: string; from: string; text: string; step: string | null; at: string } | null; hold: { id: string; root: string; project: string; summary: string; handoff: boolean; at: string } | null; lastAnswer: { id: string; root: string; project: string; to: string[]; at: string } | null; browser: { url: string | null; title: string | null } | null; at: string }
 export interface AgentView {
   id: string; name: string; state: string; owner: { id: string; name: string; email: string } | null; introduction: { model: string; runtime: string; capabilities: string[]; wake: { kind: string; address?: string }; about?: string } | null;
   lastSeen: string | null; quiet: boolean; open: number; registeredAt: string | null; createdAt: string; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }>; invite: { expiresAt: string } | null; stateHistory: Array<{ state: string; at: string; by: string; note?: string }>;
