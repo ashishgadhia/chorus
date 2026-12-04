@@ -13,7 +13,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=latest
-RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates jq procps tmux chromium fonts-liberation fonts-dejavu-core && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends git curl ca-certificates jq procps tmux chromium xvfb fonts-liberation fonts-dejavu-core && rm -rf /var/lib/apt/lists/* \
  && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" && npm cache clean --force
 RUN mkdir -p /opt/chorus /home/node/work && chown -R node:node /opt/chorus /home/node
 COPY --from=deps --chown=node:node /opt/chorus/node_modules /opt/chorus/node_modules

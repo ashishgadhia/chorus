@@ -1,5 +1,6 @@
-// The agent's browser, on the console. Chromium runs headless inside the container (no display, no desktop); the
-// daemon starts it on a local debugging port, and when the owner opens the Browser tab the daemon streams the page as
+// The agent's browser, on the console. Chromium runs inside the container on a virtual display (an X server drawing
+// into memory: a desktop browser with no screen anyone looks at, so sites see an ordinary Chrome; where there is no
+// Xvfb, on a laptop, it runs headless instead); the daemon starts it on a local debugging port, and when the owner opens the Browser tab the daemon streams the page as
 // frames and injects the owner's clicks and keys, through Chrome's own DevTools protocol. The agent's scripts use
 // the same browser by connecting to the port (puppeteer.connect({ browserURL: "http://127.0.0.1:9222" })), so a page
 // the owner signed in to is the page the agent continues on. The profile lives in a hidden folder of the home and is
@@ -12,6 +13,28 @@ import { spawn, execFile } from "node:child_process";
 
 export const DEFAULT_PORT = 9222;
 export const VIEW = { w: 1280, h: 800 };
+export const SCREEN = { w: 1920, h: 1400 };   // the virtual display: room for any watcher's viewport (watch clamps to 1920×1400)
+const XVFB = process.env.XVFB_PATH || "/usr/bin/Xvfb";
+/** The display number for the browser on a port: one per browser, so the daemon's and a tool's own never share. */
+export const displayFor = (port) => 90 + (Number(port) % 100);
+/** Chromium's arguments. On a display it is a desktop browser and says so to every site; with none it runs headless. */
+export function launchArgs({ display, port, profile, url, w, h }) {
+  const size = display ? { w: w || SCREEN.w, h: h || SCREEN.h } : { w: w || VIEW.w, h: h || VIEW.h };
+  return [
+    ...(display ? ["--window-position=0,0", "--hide-crash-restore-bubble"] : ["--headless=new"]),
+    "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", "--password-store=basic", "--use-mock-keychain",
+    `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${size.w},${size.h}`, "--lang=en-US", url,
+  ];
+}
+/** A display's lock and socket left by an X server that is gone (a box lost mid-run) are cleared; a live one is left alone. */
+export function clearStaleDisplay(num, tmp = "/tmp") {
+  const lock = path.join(tmp, `.X${num}-lock`), sock = path.join(tmp, ".X11-unix", `X${num}`);
+  if (!fs.existsSync(lock) && !fs.existsSync(sock)) return "free";
+  let pid = 0; try { pid = parseInt(fs.readFileSync(lock, "utf8").trim(), 10) || 0; } catch { /* no lock, a socket alone */ }
+  if (pid) { try { process.kill(pid, 0); return "live"; } catch { /* no such process */ } }
+  for (const f of [lock, sock]) { try { fs.rmSync(f, { force: true }); } catch { /* fine */ } }
+  return "cleared";
+}
 const BUTTONS = { 0: "left", 1: "middle", 2: "right", left: "left", middle: "middle", right: "right" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -42,6 +65,23 @@ export const startPage = (name) => "data:text/html;charset=utf-8," + encodeURICo
 export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome = process.env.CHROME_PATH || "/usr/bin/chromium", name = "the agent", log = () => {} } = {}) {
   const profile = path.join(home, ".browser", "profile");
   let child = null;      // the Chromium this daemon launched
+  let xvfb = null;       // the virtual display this daemon started (Linux with Xvfb; null = headless)
+  const displayNum = displayFor(port);
+  /** The virtual display, started once and kept across browser restarts; null where there is none. */
+  async function startDisplay() {
+    if (xvfb && xvfb.exitCode === null) return `:${displayNum}`;
+    if (process.platform !== "linux" || !fs.existsSync(XVFB)) return null;
+    if (clearStaleDisplay(displayNum) === "live") { log(`display :${displayNum} is another's; the browser runs headless`); return null; }
+    const x = spawn(XVFB, [`:${displayNum}`, "-screen", "0", `${SCREEN.w}x${SCREEN.h}x24`, "-nolisten", "tcp"], { stdio: ["ignore", "ignore", "pipe"], env: process.env });
+    let err = ""; x.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+    x.on("exit", (code) => { if (xvfb === x) { xvfb = null; log(`display :${displayNum} exited (${code})`); } });
+    const sock = `/tmp/.X11-unix/X${displayNum}`;
+    for (let i = 0; i < 50; i++) { if (fs.existsSync(sock)) { xvfb = x; log(`display :${displayNum} up (${SCREEN.w}×${SCREEN.h})`); return `:${displayNum}`; } if (x.exitCode !== null) break; await sleep(100); }
+    try { x.kill("SIGKILL"); } catch { /* gone */ }
+    log(`the virtual display did not start${err ? `: ${err.trim().split("\n").pop()}` : ""}; the browser runs headless`);
+    return null;
+  }
+  function stopDisplay() { const x = xvfb; if (!x) return; xvfb = null; try { x.kill("SIGTERM"); } catch { /* gone */ } }
   let conn = null;       // { browser, page, cdp, watchers: Map<sid, send>, w, h }
   let puppeteer = null;
   const pptr = async () => { if (!puppeteer) puppeteer = (await import("puppeteer-core")).default; return puppeteer; };
@@ -54,7 +94,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     let url = null, title = null;
     if (conn?.page) { try { url = conn.page.url(); title = await conn.page.title(); } catch { /* gone */ } }
     else if (v) { const p = (await pages()).at(-1); if (p) { url = p.url; title = p.title; } }
-    return { running: !!v, ours: !!child, url, title, watchers: conn ? conn.watchers.size : 0, chrome: v?.Browser ?? null };
+    return { running: !!v, ours: !!child, url, title, watchers: conn ? conn.watchers.size : 0, chrome: v?.Browser ?? null, display: xvfb ? `:${displayNum}` : null };
   }
 
   async function start({ url } = {}) {
@@ -62,14 +102,15 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     if (!fs.existsSync(chrome)) throw new Error(`no browser at ${chrome}: the image needs Chromium`);
     fs.rmSync(profile, { recursive: true, force: true });   // a start is a fresh profile: nothing of an earlier browser, and no lock left by one the box lost
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-    const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions", "--disable-features=TranslateUI", "--password-store=basic", "--use-mock-keychain", `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, `--window-size=${VIEW.w},${VIEW.h}`, "--lang=en-US", url || startPage(name)];
-    const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home } });
+    const display = await startDisplay();
+    const args = launchArgs({ display, port, profile, url: url || startPage(name) });
+    const c = spawn(chrome, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, HOME: home, ...(display ? { DISPLAY: display } : {}) } });
     child = c;
     let err = "";
     c.stderr.on("data", (d) => { err = (err + d).slice(-4000); });
     c.on("exit", (code) => { log(`browser exited (${code})`); if (child === c) child = null; void drop(); });
     for (let i = 0; i < 60; i++) {
-      if (await version()) { log(`browser started on ${port}`); return status(); }
+      if (await version()) { log(`browser started on ${port}${display ? ` (display ${display})` : " (headless)"}`); return status(); }
       if (child !== c) throw new Error(`the browser did not start: ${err.trim().split("\n").filter((l) => !/zygote|Broken pipe/.test(l)).pop() || err.trim().split("\n").pop() || "no output"}`);
       await sleep(250);
     }
@@ -84,6 +125,7 @@ export function makeBrowser({ home = os.homedir(), port = DEFAULT_PORT, chrome =
     else if (await version()) { await new Promise((r) => execFile("pkill", ["-f", `--remote-debugging-port=${port}`], () => r())); await sleep(800); }   // one the agent started itself
     let cleared = false;   // the profile, and with it every sign-in made in this browser; Chromium may still be writing as it dies, so the wipe is retried
     for (let i = 0; i < 12 && !cleared; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); cleared = !fs.existsSync(profile); } catch { /* still being written */ } if (!cleared) await sleep(300); }
+    stopDisplay();
     log(cleared ? "browser stopped, profile cleared" : "browser stopped; the profile could not be cleared yet (the next start clears it)");
     return { ...(await status()), cleared };
   }

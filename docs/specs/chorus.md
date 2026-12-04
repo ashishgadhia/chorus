@@ -399,8 +399,11 @@ published for people to open: every link it put on the shelf of a project it bel
 the serve prompt tells the agent to shelve what it publishes. A headless run in a container cannot publish a claude.ai
 artifact page (the tool is not offered to it; checked 2026-12-03); it publishes a Claude Doc or a Drive file through
 the seat's connectors, or writes to the out tray, and a laptop agent publishes pages as it does today. **Browser**
-(built) is the Chromium inside the container, with no display and no desktop: the daemon starts it headless on a
-local debugging port (`agent/browser.mjs`; a fresh profile in a hidden folder of the home), and when the owner opens the
+(built) is the Chromium inside the container, on a virtual display (Xvfb, an X server drawing into memory): a desktop
+browser with no screen anyone looks at, so every site, Google's sign-in first of all, sees an ordinary Chrome (headless
+Chrome announces itself and Google refuses it: a CAPTCHA, a phone prompt, then no callback). The daemon starts the
+display and the browser on a local debugging port (`agent/browser.mjs`; a fresh profile in a hidden folder of the home;
+with no Xvfb, on a laptop, the browser runs headless), and when the owner opens the
 tab (`/api/console/browser?agent=<id>`, the admin session) streams the page as frames through Chrome's own
 DevTools protocol and injects the owner's clicks, keys and typed lines once the owner has taken the controls. The
 agent's own scripts reach the same browser on the port (`chorus-agent browser start|status|open|stop`, or
