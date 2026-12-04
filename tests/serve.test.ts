@@ -229,6 +229,7 @@ describe("serve", () => {
       "",
     ].join("\n"), { mode: 0o755 });
     const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "Start, then survive a restart.", priority: "now" });
+    await agent("--as", "Canary", "ack", asked.body.id);   // as the first run did: acknowledged, so the inbox's open list no longer carries it
     // the state the dead process left behind: the item started, never finished, no hold waiting
     const served = path.join(home, ".chorus", "Canary.served.json");
     const state = fs.existsSync(served) ? JSON.parse(fs.readFileSync(served, "utf8")) : { handled: {}, sessions: {} };

@@ -369,8 +369,15 @@ async function serveOnce(state, runner) {
   for (const [id, h] of Object.entries(state.handled)) {
     if (!h.startedAt || h.doneAt || h.waiting?.length) continue;
     console.error(`[${new Date().toISOString()}] ${id} was in flight when the last run died; starting it over`);
+    delete state.handled[id]; writeJson(SERVED, state, 0o600);
+    // served from the thread itself: the first run acknowledged it, so the inbox's open list no longer carries it
+    const t = await call("thread", { id }).catch(() => null);
+    const m = Array.isArray(t) ? t.find((x) => x.id === id) : null;
+    if (!m || m.status === "done") continue;   // gone, or closed meanwhile
     await call("progress", { id, text: "The container restarted mid-run; starting over.", step: "restart" }).catch(() => {});
-    delete state.handled[id];
+    state.handled[id] = { startedAt: new Date().toISOString() }; writeJson(SERVED, state, 0o600);
+    await serveItem(state, runner, m, null);
+    served++;
   }
   // items waiting for the word: once every hold is answered, the run resumes with exactly what was allowed
   for (const [id, h] of Object.entries(state.handled)) {
