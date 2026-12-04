@@ -2,8 +2,10 @@
    for anything live, three voices (amber, coral, violet) in the mark. A light mode on warm paper. Fraunces for the
    wordmark and titles, Inter for the interface, JetBrains Mono for ids. Loaded by the console and the invite page. */
 :root {
-  --bg: #0b0d12; --surface: #12151c; --raised: #1a1e27; --sunk: #07080c;
-  --fg: #e9eaf0; --muted: #9aa0ad; --faint: #5d6270; --line: rgba(255, 255, 255, 0.08); --line-strong: rgba(255, 255, 255, 0.16);
+  /* the dark stage: midnight into plum (swatch 1, Ashish 4 Dec), a gradient on the page and solid tints of it on every surface */
+  --bg: #111633; --stage: linear-gradient(160deg, #0f1a33 0%, #171738 45%, #231537 100%); --rail-bg: rgba(8, 12, 28, 0.45);
+  --surface: #171c3c; --raised: #202551; --sunk: #0b0f27;
+  --fg: #ecebf5; --muted: #a9a8bf; --faint: #6b6a85; --line: rgba(255, 255, 255, 0.1); --line-strong: rgba(255, 255, 255, 0.18);
   --spot: #f5b544; --spot-ink: #1a1203; --spot-soft: rgba(245, 181, 68, 0.14);
   --signal: #3ddc97; --signal-soft: rgba(61, 220, 151, 0.14);
   --violet: #8b7bff; --violet-soft: rgba(139, 123, 255, 0.16);
@@ -19,7 +21,7 @@
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #f7f6f2; --surface: #ffffff; --raised: #f1efe9; --sunk: #ebe8e0;
+  --bg: #f7f6f2; --stage: #f7f6f2; --rail-bg: transparent; --surface: #ffffff; --raised: #f1efe9; --sunk: #ebe8e0;
   --fg: #171923; --muted: #5d6270; --faint: #9a9fab; --line: rgba(23, 25, 35, 0.1); --line-strong: rgba(23, 25, 35, 0.2);
   --spot: #c77d00; --spot-ink: #ffffff; --spot-soft: rgba(199, 125, 0, 0.12);
   --signal: #1f9d66; --signal-soft: rgba(31, 157, 102, 0.12);

@@ -3,7 +3,8 @@
    from the right; cards and tables sit on raised surfaces with hairline borders; the spotlight is amber, live is green. */
 * { box-sizing: border-box; }
 html, body, #root { min-height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14.5px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+html { background: var(--stage); background-color: var(--bg); }   /* the stage spans the whole document once: no seam on a long page, and phones that ignore a fixed background see the same */
+body { margin: 0; background: transparent; color: var(--fg); font-family: var(--font-ui); font-size: 14.5px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
 a { color: var(--spot); text-decoration: none; }
 a:hover { text-decoration: underline; }
 h1, h2, h3 { margin: 0; line-height: 1.15; text-wrap: balance; }
@@ -24,7 +25,7 @@ code.wrap { display: block; word-break: break-all; background: var(--sunk); bord
 :root { --rail-w: 14.5rem; --rail-min: 4.4rem; }
 .ch-app { display: grid; grid-template-columns: var(--rail-w) minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
 .ch-app.rail-collapsed { grid-template-columns: var(--rail-min) minmax(0, 1fr); }
-.ch-rail { position: sticky; top: 0; height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; gap: 1.1rem; padding: 0.9rem 0.6rem max(0.9rem, env(safe-area-inset-bottom, 0px)) max(0.6rem, env(safe-area-inset-left, 0px)); background: var(--surface); border-right: 1px solid var(--line); overflow: hidden auto; z-index: 12; }
+.ch-rail { position: sticky; top: 0; height: 100vh; height: 100dvh; background: var(--rail-bg); display: grid; grid-template-rows: auto 1fr auto; gap: 1.1rem; padding: 0.9rem 0.6rem max(0.9rem, env(safe-area-inset-bottom, 0px)) max(0.6rem, env(safe-area-inset-left, 0px)); background: var(--surface); border-right: 1px solid var(--line); overflow: hidden auto; z-index: 12; }
 .ch-rail-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.1rem 0.4rem; }
 .ch-rail .ch-rail-close { display: none; }
 .ch-rail-foot { display: grid; gap: 0.6rem; padding: 0 0.3rem; }
