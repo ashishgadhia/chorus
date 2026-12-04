@@ -77,5 +77,5 @@ if [[ -n "${PROJECTS_JSON:-}" ]]; then printf '%s\n' "$PROJECTS_JSON" > "$HOME/.
 echo "${AGENT_NAME}: starting the agent server against ${CHORUS_URL} (token ${slug}.token, runner ${CHORUS_RUNNER:-claude}, auth ${CHORUS_AUTH:-api-key})"
 exec node "$OPT/chorus-agent.mjs" --as "$AGENT_NAME" serve \
   --runner "${CHORUS_RUNNER:-claude}" --every "${CHORUS_EVERY:-20}" --max-turns "${CHORUS_MAX_TURNS:-25}" \
-  --allowed "${CHORUS_ALLOWED_TOOLS:-Read,Grep,Glob,WebFetch,mcp__chorus__inbox,mcp__chorus__send,mcp__chorus__ack,mcp__chorus__done,mcp__chorus__thread,mcp__chorus__directory,mcp__chorus__policy,mcp__chorus__brief,mcp__chorus__shelf,mcp__chorus__usage,mcp__chorus__heartbeat,mcp__chorus__handoff,mcp__browser}" \
+  --allowed "${CHORUS_ALLOWED_TOOLS:-Read,Grep,Glob,WebFetch,mcp__chorus__inbox,mcp__chorus__send,mcp__chorus__ack,mcp__chorus__done,mcp__chorus__thread,mcp__chorus__directory,mcp__chorus__policy,mcp__chorus__brief,mcp__chorus__onboarding,mcp__chorus__shelf,mcp__chorus__publish,mcp__chorus__artifacts,mcp__chorus__usage,mcp__chorus__heartbeat,mcp__chorus__handoff,mcp__browser,mcp__claude_ai_Claude_Docs}" \
   ${CHORUS_MODEL:+--model "$CHORUS_MODEL"}

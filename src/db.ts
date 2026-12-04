@@ -1,6 +1,6 @@
 // One MongoDB database, the collections of docs/specs/chorus.md §11, and the indexes that make the inbox a query.
 import { MongoClient, type Db, type Collection } from "mongodb";
-import type { AgentDoc, PersonDoc, ProjectDoc, MembershipDoc, InviteDoc, MessageDoc, SettingsDoc, UsageDoc, FileDoc } from "./domain/types.js";
+import type { AgentDoc, PersonDoc, ProjectDoc, MembershipDoc, InviteDoc, MessageDoc, SettingsDoc, UsageDoc, FileDoc, ArtifactDoc } from "./domain/types.js";
 
 export interface Store {
   client: MongoClient;
@@ -14,6 +14,7 @@ export interface Store {
   settings: Collection<SettingsDoc>;
   usage: Collection<UsageDoc>;
   files: Collection<FileDoc>;      // attachments: the bytes, bound to the message that names them
+  artifacts: Collection<ArtifactDoc>;   // the ledger of what agents made for people
   counters: Collection<{ _id: string; n: number }>;
 }
 
@@ -32,6 +33,7 @@ export async function openStore(uri: string, dbName: string): Promise<Store> {
     settings: db.collection("settings"),
     usage: db.collection("usage"),
     files: db.collection("files"),
+    artifacts: db.collection("artifacts"),
     counters: db.collection("counters"),
   };
   await ensureIndexes(s);
@@ -68,6 +70,7 @@ async function ensureIndexes(s: Store) {
     { key: { seq: 1 }, unique: true },
   ]);
   await s.files.createIndexes([{ key: { messageId: 1 } }, { key: { projectId: 1, createdAt: -1 } }, { key: { "by.id": 1, messageId: 1 } }]);
+  await s.artifacts.createIndexes([{ key: { "by.id": 1, createdAt: -1 } }, { key: { projectId: 1, createdAt: -1 } }, { key: { projectId: 1, url: 1 } }, { key: { projectId: 1, "by.id": 1, path: 1 } }]);
 }
 
 /** Message ids are m-000001, m-000002, … from one counter; they sort as they were created. */

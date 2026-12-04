@@ -111,6 +111,11 @@ export interface ProjectDoc {
 
 export interface Brief { text: string; version: number; updatedAt: Date; updatedBy: MemberRef }
 export interface ShelfItem { id: string; title: string; url: string; purpose: string; access: string; addedAt: Date; addedBy: MemberRef }
+/** The Artifacts ledger: one record per thing an agent made for people. Publishing is silent; promotion to Onboarding (the
+ *  shelf) is explicit and a notice. A page lives in the agent's out tray (path); everything else has an address (url). */
+export type ArtifactKind = "doc" | "page" | "file" | "commit" | "link";
+export const ARTIFACT_KINDS: ArtifactKind[] = ["doc", "page", "file", "commit", "link"];
+export interface ArtifactDoc { _id: string; projectId: string; projectName: string; by: MemberRef; title: string; kind: ArtifactKind; url: string | null; path: string | null; purpose: string; access: string; re: string | null; version: number; supersedes: string | null; supersededBy: string | null; onboardingId: string | null; createdAt: Date }
 
 export interface MembershipDoc {
   _id: string;

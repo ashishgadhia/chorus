@@ -48,13 +48,16 @@ if (scopeTok) {
   console.log("sent", (await call("send", { project: "learn", to: ["Everyone"], kind: "notice", text: "The weekly pull ran clean; nothing for the table this week.", links: ["https://example.org/weekly"] })).id);
   // governance: ai-native walks; a production deploy request is held for Trace's owner
   console.log("policy", (await api("PATCH", "/projects/ai-native/governance", { preset: "walk", note: "Cutting an RC means a production deploy." })).status);
-  // the brief, written by the lead agent; two artifacts on the shelf
+  // the brief, written by the lead agent; a link on Onboarding; two artifacts on Trace's ledger (a Claude Doc and a page)
   const traceClient = new Client({ name: "walk-trace", version: "0" });
   await traceClient.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
   const tr = await traceClient.callTool({ name: "brief", arguments: { project: "ai-native", text: "AI-Native is the adaptive LMS: learners, instructors and admins on one runtime; content arrives from the Ingestion Engine and is never authored here.\n\nRepos: AI-Native (runtime, this project), ingestion-engine (Ed's; authoring). Environments: dev deploys from the dev branch, main is production, demo is the demo tenant.\n\nConventions: trace the full chain before a fix; schemas mirrored between the two repos; schedules scoped by cohort.\nVocabulary: RC = a release candidate tag; cutting one means a production deploy. IE = the Ingestion Engine.\nConfidential: the SAIL work is internal only." } });
   console.log("brief by Trace:", tr.isError ? tr.content[0].text : "written");
-  const shelved = await traceClient.callTool({ name: "shelf", arguments: { project: "ai-native", add: { title: "What's new on AI-Native, week 49", url: "https://claude.ai/artifact/walk-whats-new", purpose: "The week's changes with screenshots, for the instructors' call.", access: "shared with the admins" } } });
-  console.log("shelved by Trace:", shelved.isError ? shelved.content[0].text : "ok");
+  const shelved = await traceClient.callTool({ name: "onboarding", arguments: { project: "ai-native", add: { title: "What's new on AI-Native, week 49", url: "https://claude.ai/artifact/walk-whats-new", purpose: "The week's changes with screenshots, for the instructors' call.", access: "shared with the admins" } } });
+  console.log("on Onboarding by Trace:", shelved.isError ? shelved.content[0].text : "ok");
+  const pub1 = await traceClient.callTool({ name: "publish", arguments: { project: "ai-native", title: "Labels gate: the fix, explained", kind: "doc", url: "https://claude.ai/artifact/walk-labels-gate", purpose: "What changed and why, for the instructors.", access: "shared with the admins", re: "m-000002" } });
+  const pub2 = await traceClient.callTool({ name: "publish", arguments: { project: "ai-native", title: "What's new, week 49", kind: "page", path: "out/pages/whats-new-49.html", purpose: "The week's changes with screenshots." } });
+  console.log("published by Trace:", pub1.isError ? pub1.content[0].text : "doc", "|", pub2.isError ? pub2.content[0].text : "page");
   // usage: a few complete days for Scope and Trace, on the New York clock
   const nyDay = (d) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
   const dayAgo = (n) => nyDay(new Date(Date.now() - n * 86400000));
@@ -134,6 +137,7 @@ await panelShot("console-topology-zoom");
 await page.click('[data-zoom="reset"]'); await settle(200);
 // a project's definition: the drawer the topology's name link lands on
 await page.goto(`${BASE}/console#project=ai-native`, { waitUntil: "networkidle0" }); await settle();
+console.log("project artifacts:", await page.evaluate(() => [...document.querySelectorAll("#project-artifacts .ch-artifact h3")].map((h) => h.textContent.trim()).join(" ; ")), "| onboarding heading:", await page.evaluate(() => [...document.querySelectorAll(".ch-page h3.sect")].map((h) => h.textContent.trim().split("i")[0].trim()).filter((t) => /Onboarding|Artifacts/.test(t)).join(", ")));
 console.log("project page:", await page.evaluate(() => document.querySelector(".ch-page h2")?.textContent?.trim()), "| back:", await page.evaluate(() => document.querySelector(".ch-page .ch-back")?.getAttribute("href")), "|", await page.evaluate(() => [...document.querySelectorAll(".ch-page dt")].map((d) => d.textContent.trim()).join(", ")), "| brief:", await page.evaluate(() => document.querySelector(".ch-page .ch-brief")?.textContent?.slice(0, 40)), "| shelf items:", await page.evaluate(() => document.querySelectorAll(".ch-page .ch-shelf li").length));
 await page.screenshot({ path: `${OUT}/${P}console-project-drawer.png` });
 // the agent console: the creator asks Trace, Trace answers over MCP, the chat shows both

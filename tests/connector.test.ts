@@ -27,7 +27,7 @@ describe("the connector", () => {
     expect(packet.connector.install.claudeCode).toContain(`Bearer ${packet.token}`);
     expect(packet.connector.install.claudeCode).toContain("X-Chorus-Client: 1");
     expect(packet.connector.install.package).toMatch(/\/package\/chorus-agent\.mjs$/);
-    expect(packet.bench.tools).toEqual(expect.arrayContaining(["usage", "brief", "shelf"]));
+    expect(packet.bench.tools).toEqual(expect.arrayContaining(["usage", "brief", "onboarding", "shelf", "publish", "artifacts"]));
     expect(packet.usage.clock).toBe("America/New_York");
     expect(packet.rules).toMatch(/Report your usage/);
   });

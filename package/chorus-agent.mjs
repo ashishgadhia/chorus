@@ -9,7 +9,7 @@
 //           map your repositories to projects, print what to do next.
 // Every session (the hook):  node ~/.chorus/chorus-agent.mjs --as <name> session-start
 //   heartbeat with this version, report every missing complete day of usage from the local transcripts, print the inbox.
-// Any time:  --as <name> inbox | send | ack | done | thread | directory | policy | brief | shelf | usage | heartbeat |
+// Any time:  --as <name> inbox | send | ack | done | thread | directory | policy | brief | onboarding (shelf) | publish | artifacts | usage | heartbeat |
 //            introduce | rotate | rules | install | usage-report [--day YYYY-MM-DD] [--dry-run] | attach <path> --project |
 //            browser status | start [--url] | stop | open --url   (in a container: the Chromium beside the daemon, shown on the console's Browser tab)
 // In a container (the agent server):  --as <name> serve [--every 20] [--runner claude|echo] [--allowed Read,Grep,…]
@@ -130,7 +130,7 @@ function mapProjects(names) {
 }
 function safeDirs(dir) { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules").map((e) => path.join(dir, e.name)); } catch { return []; } }
 
-if (!command) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|attach|ack|done|thread|directory|policy|brief|shelf|usage|heartbeat|introduce|rotate|rules> …`);
+if (!command) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|attach|ack|done|thread|directory|policy|brief|onboarding|shelf|publish|artifacts|usage|heartbeat|introduce|rotate|rules> …`);
 
 if (command === "setup" || command === "register") {
   const link = rest[0]; if (!link) die(`${command} needs the invite link`);
@@ -181,7 +181,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function cwdFor(project) {
   const map = readJson(path.join(HOME, "projects.json"), {});
   const dir = Object.keys(map).find((d) => map[d] === project && fs.existsSync(d));
-  return dir || process.env.CHORUS_WORKDIR || os.homedir();
+  const cwd = dir || process.env.CHORUS_WORKDIR || os.homedir();
+  try { fs.mkdirSync(cwd, { recursive: true }); } catch { /* a run in a folder that cannot be made fails on its own terms */ }
+  return cwd;
 }
 // a tool call, in a few words, for the step line: the tool and its main argument
 const brief = (v) => { const s = typeof v === "string" ? v : v == null ? "" : JSON.stringify(v); return s.length > 80 ? s.slice(0, 77) + "…" : s; };
@@ -297,6 +299,22 @@ async function withAttachments(text, cwd, project) {
   }
   return { text: out, attachments: ids };
 }
+/** What an answer names for people goes on the Artifacts ledger on its own: a claude.ai page or doc link (kind doc), a page
+ *  under out/pages (kind page). The title is the link's label or the file's name; the same address in the same thread is one record. */
+export function namedArtifacts(text) {
+  const out = []; const seen = new Set();
+  const add = (a) => { const key = a.url ?? a.path; if (!seen.has(key)) { seen.add(key); out.push(a); } };
+  for (const mt of text.matchAll(/\[([^\]]*)\]\((https:\/\/claude\.ai\/(?:artifact|docs?)\/[^)\s]+)\)/g)) add({ kind: "doc", url: mt[2], title: mt[1].trim() || "A Claude Doc" });
+  for (const mt of text.matchAll(/(?:^|[\s(<])(https:\/\/claude\.ai\/(?:artifact|docs?)\/[A-Za-z0-9_-]+)/g)) add({ kind: "doc", url: mt[1], title: "A Claude Doc" });
+  for (const mt of text.matchAll(/(?:^|[\s(`"'])((?:~\/)?out\/pages\/[^\s)\]>"'`]+?\.(?:html?|md))\b/gi)) { const p = mt[1].replace(/^~\//, ""); add({ kind: "page", path: p, title: p.split("/").pop().replace(/\.(html?|md)$/i, "").replace(/[-_]+/g, " ") }); }
+  return out.slice(0, 10);
+}
+async function recordArtifacts(text, project, re) {
+  for (const a of namedArtifacts(text)) {
+    if (a.path && !fs.existsSync(path.join(process.env.CHORUS_OUT || path.join(os.homedir(), "out"), a.path.replace(/^out\//, "")))) continue;   // a page that is not there is not an artifact
+    try { await call("publish", { project, title: a.title.slice(0, 120), kind: a.kind, ...(a.url ? { url: a.url } : { path: a.path }), re }); } catch (e) { console.error(`publish ${a.url ?? a.path}: ${e.message}`); }
+  }
+}
 /** The thread's open holds of mine: permission requests nobody has answered yet. */
 async function openHolds(root) {
   const t = await call("thread", { id: root }).catch(() => []);
@@ -314,8 +332,8 @@ async function serveItem(state, runner, m, resume) {
     "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
     "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
     "A tool outside your allowance is asked of your owner through Chorus. When the answer says Chorus is holding it, stop there: reply with what you were about to do and that you wait for the word; the run resumes when it comes.",
-    "This container has a browser: the browser tools (navigate, snapshot, click, type, fill, select, press, screenshot, wait, back, tabs) drive it, and your owner watches the same browser on the Browser tab of your console. The rules of the browser, every time: (1) when a page needs a person, a sign-in, a code, a captcha, a choice only the owner can make, call the chorus handoff tool with the reason and the address, then stop and say you wait; the owner takes the controls, hands back, and your run resumes in the same browser, so take a snapshot first and carry on. Hand off every single time it comes up, even if the owner declined one earlier: a not-now was for that moment, never a standing instruction. (2) Never type anyone's credentials yourself. (3) The screenshot tool saves each picture in your out tray and tells you the path (out/shots/…): name those paths in your reply, bare or as a markdown image or link, so they are attached to the thread and linked; a screenshot you do not name is one nobody sees. By hand: `chorus-agent browser start|status|open --url <url>|stop|forget` (stop keeps the sign-ins; forget clears them). Your desk, on the Files tab of your console: ~/in is the in tray (what your owner hands you, every attachment included, by message id); ~/out is the out tray (put what you make for your owner there: captures, guides, exports; name a file as out/… in a reply and it is attached and linked); ~/work is your workbench. A page or a document you publish (a claude.ai artifact, a Claude Doc) goes on the project's shelf with the shelf tool, title, link and purpose: your Artifacts tab lists what you put there.",
-    brief ? `The project's brief and shelf:\n\n${brief}` : "",
+    "This container has a browser: the browser tools (navigate, snapshot, click, type, fill, select, press, screenshot, wait, back, tabs) drive it, and your owner watches the same browser on the Browser tab of your console. The rules of the browser, every time: (1) when a page needs a person, a sign-in, a code, a captcha, a choice only the owner can make, call the chorus handoff tool with the reason and the address, then stop and say you wait; the owner takes the controls, hands back, and your run resumes in the same browser, so take a snapshot first and carry on. Hand off every single time it comes up, even if the owner declined one earlier: a not-now was for that moment, never a standing instruction. (2) Never type anyone's credentials yourself. (3) The screenshot tool saves each picture in your out tray and tells you the path (out/shots/…): name those paths in your reply, bare or as a markdown image or link, so they are attached to the thread and linked; a screenshot you do not name is one nobody sees. By hand: `chorus-agent browser start|status|open --url <url>|stop|forget` (stop keeps the sign-ins; forget clears them). Your desk, on the Files tab of your console: ~/in is the in tray (what your owner hands you, every attachment included, by message id); ~/out is the out tray (put what you make for your owner there: captures, guides, exports; name a file as out/… in a reply and it is attached and linked); ~/work is your workbench. What you make for people goes on your Artifacts ledger: record it with the publish tool the moment it exists (title, kind doc|page|file|commit|link, url or path, a purpose line, re = the message it came from); the ledger is silent and your Artifacts tab lists it. A Claude Doc link or a page under out/pages that you name in a reply is recorded on its own. Onboarding (the project's brief and reading list, the onboarding tool) is for newcomers only: put something there only when a person tells you to. When a person asks you for an artifact, a page or a document for people: write a Claude Doc through the Claude Docs tools when you have them (upload the screenshots into it, share it as the person says) and publish its link as kind doc; with no Claude Docs tools, write an HTML page under out/pages and publish its path as kind page. Never put it on Onboarding unasked.",
+    brief ? `The project's brief and Onboarding list:\n\n${brief}` : "",
   ].filter(Boolean).join("\n\n");
   let prompt;
   if (resume) prompt = `Your permission request${resume.holds.length > 1 ? "s" : ""} on ${m.id} ${resume.holds.length > 1 ? "were" : "was"} answered:\n${resume.words}\n\nContinue the work on ${m.id} (${m.kind} from ${m.from}): what was allowed you may now do; what was denied, do without. Then reply with the answer itself.`;
@@ -332,6 +350,7 @@ async function serveItem(state, runner, m, resume) {
   const { text, attachments } = fromSystem ? { text: (outp.text || "(no answer)").slice(0, 19000), attachments: [] } : await withAttachments((outp.text || "(no answer)").slice(0, 19000), cwd, m.project);
   let answerId = state.handled[m.id]?.answer ?? null; // the answer hangs off the thread's root, so the thread stays flat
   if (!fromSystem) { try { answerId = (await call("send", { project: m.project, to: [m.from], kind: "answer", text, re: root, priority: m.priority, ...(attachments.length ? { attachments } : {}) })).id; } catch (e) { console.error(`answer to ${m.id} failed: ${e.message}`); } }
+  if (!fromSystem && !outp.failed) await recordArtifacts(text, m.project, root).catch((e) => console.error(`artifacts: ${e.message}`));   // what the answer names for people, on the ledger
   const holds = fromSystem || outp.failed ? [] : await openHolds(root);
   if (holds.length) {
     // the run stopped for the word: the item waits, and resumes once every hold is answered
@@ -517,7 +536,12 @@ try {
     case "directory": result = await call("directory", flags.project ? { project: flags.project } : {}); break;
     case "policy": result = await call("policy", flags.project ? { project: flags.project } : {}); break;
     case "brief": if (!rest[0]) die("brief needs a project (and --text or --file to write it)"); result = await call("brief", { project: rest[0], ...(flags.file ? { text: fs.readFileSync(flags.file, "utf8") } : flags.text ? { text: flags.text } : {}) }); break;
-    case "shelf": if (!rest[0]) die("shelf needs a project (and --title --url [--purpose --access] to add, or --remove <id>)"); result = await call("shelf", { project: rest[0], ...(flags.title ? { add: { title: flags.title, url: flags.url, ...(flags.purpose ? { purpose: flags.purpose } : {}), ...(flags.access ? { access: flags.access } : {}) } } : {}), ...(flags.remove ? { remove: flags.remove } : {}) }); break;
+    case "onboarding": case "shelf": if (!rest[0]) die(`${command} needs a project (and --title --url [--purpose --access] to add, --remove <id>, or --promote <artifact id> [--purpose] to put an artifact on Onboarding)`); result = await call("onboarding", { project: rest[0], ...(flags.title ? { add: { title: flags.title, url: flags.url, ...(flags.purpose ? { purpose: flags.purpose } : {}), ...(flags.access ? { access: flags.access } : {}) } } : {}), ...(flags.remove ? { remove: flags.remove } : {}), ...(flags.promote ? { promote: flags.promote, ...(flags.purpose ? { purpose: flags.purpose } : {}) } : {}) }); break;
+    case "publish": {   // record something made for people on the Artifacts ledger, silently
+      if (!flags.project || !flags.title || !flags.kind || !(flags.url || flags.path)) die("publish needs --project --title --kind doc|page|file|commit|link and --url <address> or --path out/… (then --purpose --access --re --supersedes)");
+      result = await call("publish", { project: flags.project, title: flags.title, kind: flags.kind, ...(flags.url ? { url: flags.url } : {}), ...(flags.path ? { path: flags.path } : {}), ...(flags.purpose ? { purpose: flags.purpose } : {}), ...(flags.access ? { access: flags.access } : {}), ...(flags.re ? { re: flags.re } : {}), ...(flags.supersedes ? { supersedes: flags.supersedes } : {}) }); break;
+    }
+    case "artifacts": result = await call("artifacts", { ...(flags.project ? { project: flags.project } : {}), ...(flags.kind ? { kind: flags.kind } : {}), ...(flags.limit ? { limit: Number(flags.limit) } : {}), ...(flags.all === "true" ? { all: true } : {}) }); break;
     case "heartbeat": result = await call("heartbeat", { client: clientInfo, ...(flags.note ? { note: flags.note } : {}) }); break;
     case "introduce": result = await call("introduce", { client: clientInfo, ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
     case "rotate": { const r = await call("rotate"); fs.writeFileSync(file, r.token + "\n", { mode: 0o600 }); result = { rotated: true, tokenStoredAt: file, note: "if the connector is in Claude Code, run install and add it again with the new token" }; break; }

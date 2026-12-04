@@ -195,6 +195,31 @@ describe("serve", () => {
     expect(answer.attachments.every((a: any) => a.type === "image/jpeg" && a.size === jpg.length)).toBe(true);
   });
 
+  it("what an answer names for people goes on the Artifacts ledger on its own: a Claude Doc link and a page under out/pages", async () => {
+    const bin = path.join(home, "bin-artifacts"); fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(path.join(home, "out", "pages"), { recursive: true });
+    fs.writeFileSync(path.join(home, "out", "pages", "whats-new.html"), "<!doctype html><title>What's new</title><p>This week.</p>");
+    fs.writeFileSync(path.join(bin, "claude"), [
+      "#!/bin/sh",
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi`,
+      `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Done: the guide is a Claude Doc, [What is new this week](https://claude.ai/artifact/Guide1abc), and the same as a page at out/pages/whats-new.html. A missing one, out/pages/not-there.html, is not recorded.","session_id":"s-artifacts","total_cost_usd":0.01,"usage":{}}'`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "Where is the guide?", priority: "now" });
+    const prev = extraEnv; extraEnv = { PATH: `${bin}:/usr/bin:/bin`, CHORUS_WORKDIR: path.join(home, "work"), CHORUS_OUT: path.join(home, "out") };
+    try {
+      const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "claude", "--no-usage")).stdout);
+      expect(r.served).toBeGreaterThanOrEqual(1);
+    } finally { extraEnv = prev; }
+    const ledger = (await h.api(creator, "GET", "/projects/sandbox/artifacts")).body as any[];
+    const titles = ledger.map((a) => [a.kind, a.title, a.url ?? a.path, a.re]);
+    expect(titles).toContainEqual(["doc", "What is new this week", "https://claude.ai/artifact/Guide1abc", asked.body.id]);
+    expect(titles).toContainEqual(["page", "whats new", "out/pages/whats-new.html", asked.body.id]);
+    expect(ledger.some((a) => String(a.path).includes("not-there"))).toBe(false);
+    const texts = (await h.api(creator, "GET", "/messages?project=sandbox&limit=50")).body.map((m: any) => m.text as string);
+    expect(texts.some((t: string) => /on Onboarding of/.test(t))).toBe(false);   // publishing is silent
+  });
+
   it("a run that asks for a permission stops for the word; the item waits; the owner's word resumes it with exactly what was allowed", async () => {
     // a stand-in Claude Code: on its first run it asks Chorus for Bash (as the permission prompt tool would, by plain HTTP) and
     // stops; resumed, it reports the result

@@ -141,7 +141,8 @@ export async function listProjects(ctx: Ctx) {
 
 export const memberKinds: MemberKind[] = ["agent", "person"];
 
-// --- the brief and the shelf: what a newcomer reads first, and the project's reading list
+// --- the brief and the shelf, together Onboarding: what a newcomer reads first, and the project's reading list. What an
+// agent makes for people is not here: it is on the Artifacts ledger (artifacts.ts), and reaches Onboarding only by promotion.
 
 const BRIEF_MAX = 32000, SHELF_MAX = 50;
 export const ShelfItemSchema = z.object({
@@ -172,21 +173,21 @@ export async function addShelfItem(ctx: Ctx, by: MemberBy, project: ProjectDoc, 
   const item = ShelfItemSchema.parse(input);
   screened("the title", item.title); screened("the purpose", item.purpose); screened("the access note", item.access); screened("the link", item.url);
   const shelf = project.shelf ?? [];
-  if (shelf.length >= SHELF_MAX) throw new ChorusError(400, `the shelf holds at most ${SHELF_MAX} items`, "shelf_full");
-  if (shelf.some((s) => s.url === item.url)) throw new ChorusError(409, `that link is already on the shelf of ${project.name}`, "shelf_duplicate");
+  if (shelf.length >= SHELF_MAX) throw new ChorusError(400, `Onboarding holds at most ${SHELF_MAX} links: it is the newcomer's reading list, not the ledger`, "shelf_full");
+  if (shelf.some((s) => s.url === item.url)) throw new ChorusError(409, `that link is already on Onboarding of ${project.name}`, "shelf_duplicate");
   const doc: ShelfItem = { id: `sh_${randomBytes(5).toString("hex")}`, title: item.title, url: item.url, purpose: item.purpose ?? "", access: item.access ?? "", addedAt: ctx.now(), addedBy: who(by) };
   await ctx.store.projects.updateOne({ _id: project._id }, { $push: { shelf: doc } });
-  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} put "${doc.title}" on the shelf of ${project.name}.${doc.purpose ? ` ${doc.purpose}` : ""}${doc.access ? ` (${doc.access})` : ""}`, { priority: "whenever", links: [doc.url] });
+  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} put "${doc.title}" on Onboarding of ${project.name}.${doc.purpose ? ` ${doc.purpose}` : ""}${doc.access ? ` (${doc.access})` : ""}`, { priority: "whenever", links: [doc.url] });
   return doc;
 }
 
 /** Take a link off the shelf. An agent may take off only what it put on; a person any. */
 export async function removeShelfItem(ctx: Ctx, by: MemberBy, project: ProjectDoc, id: string): Promise<void> {
   const item = (project.shelf ?? []).find((s) => s.id === id);
-  if (!item) throw new ChorusError(404, "nothing on the shelf with that id", "no_shelf_item");
+  if (!item) throw new ChorusError(404, "nothing on Onboarding with that id", "no_shelf_item");
   if (by.kind === "agent" && item.addedBy.id !== by.id) throw new ChorusError(403, `${item.title} was put there by ${item.addedBy.name}; an agent takes off only its own`, "not_yours");
   await ctx.store.projects.updateOne({ _id: project._id }, { $pull: { shelf: { id } } });
-  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} took "${item.title}" off the shelf of ${project.name}.`, { priority: "whenever" });
+  await systemNotice(ctx, CHORUS_SENDER, project.name, ["Everyone"], `${by.name} took "${item.title}" off Onboarding of ${project.name}.`, { priority: "whenever" });
 }
 
 export function briefView(p: ProjectDoc) { return p.brief ? { text: p.brief.text, version: p.brief.version, updatedAt: p.brief.updatedAt, updatedBy: p.brief.updatedBy.name, versionsKept: (p.briefHistory ?? []).length } : null; }

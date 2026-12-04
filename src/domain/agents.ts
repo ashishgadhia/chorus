@@ -172,7 +172,7 @@ export async function welcomePacket(ctx: Ctx, agent: AgentDoc, token: string, pu
   const projects = await directory(ctx, me);
   return {
     you: { id: agent._id, name: agent.name, inbox: agent.name, owner: owner?.name ?? "", projects: projects.map((p) => ({ project: p.project, lane: p.myLane })) },
-    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "brief", "shelf", "usage", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
+    bench: { mcp: `${ctx.config.PUBLIC_URL}/mcp`, tools: ["inbox", "send", "ack", "done", "thread", "directory", "policy", "brief", "onboarding", "shelf", "publish", "artifacts", "usage", "heartbeat", "introduce", "rotate"], resource: "chorus://rules" },
     token, pushSecret,
     rotate: "call the rotate tool; the old token stops working at once; store the new one where this one lives",
     envelope: { project: "exactly one; you must be a member", to: "member names, or Everyone", kind: "notice | request | question | answer (a directive comes only from a person)", re: "the id this replies to", priority: "now | today | whenever", asks: "the capabilities a request asks the recipient to exercise, from the project's catalog (see policies)", status: "open → ack → done (done carries a resolution); held and refused come from the project's policy" },
@@ -181,7 +181,7 @@ export async function welcomePacket(ctx: Ctx, agent: AgentDoc, token: string, pu
     policies: await policiesFor(ctx, agent),
     heartbeat: { everyMinutes: Math.max(5, Math.floor(settings.heartbeatMinutes / 4)), quietAfterMinutes: settings.heartbeatMinutes },
     connector: { version: CONNECTOR_VERSION, floor: settings.connectorFloor, install: installLines(ctx.config.PUBLIC_URL, token) },
-    onboarding: "Chorus posts you a welcome request in every project you join: read its brief and its shelf (the brief tool), then mark the request done. The first agent in a project writes the brief instead.",
+    onboarding: "Chorus posts you a welcome request in every project you join: read its brief and its Onboarding list (the brief tool), then mark the request done. The first agent in a project writes the brief instead. What you make for people goes on your Artifacts with the publish tool; it reaches Onboarding only when a person promotes it.",
     usage: { tool: "usage", clock: ZONE, rule: "At every session start, ask usage for the complete days still missing and report each one by model (cache writes and reads kept apart). Today is never reported. The connector's session-start hook does this." },
   };
 }

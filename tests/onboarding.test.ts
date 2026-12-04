@@ -39,7 +39,7 @@ describe("onboarding", () => {
     const trace = await registerAgent(h, creator, { name: "Trace", ownerEmail: CREATOR, projects: [{ project: "sandbox", lane: "review" }], settle: false });
     const t = await h.agentClient(trace.packet.token);
     const w = welcomes(await h.call(t, "inbox", { status: "open" })).find((m) => m.project === "sandbox");
-    expect(w.text).toMatch(/Read its brief \(v1, by Scope\) and the shelf \(1 item\)/);
+    expect(w.text).toMatch(/Read its brief \(v1, by Scope\) and its Onboarding list \(1 item\)/);
     expect(w.links).toEqual(["https://example.org/plan"]);
     await t.close();
     const buck = await registerAgent(h, creator, { name: "Buck", ownerEmail: CREATOR, settle: false });

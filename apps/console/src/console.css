@@ -175,6 +175,8 @@ button.x:hover { color: var(--danger); }
 .ch-topology .node.off .count { fill: var(--muted); }
 .ch-card header h2 a { color: inherit; }
 a.pill { text-decoration: none; }
+.pill.on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ch-artifact .meta .link.small { margin-left: 0.25rem; }
 a.pill:hover { box-shadow: inset 0 0 0 1px var(--spot); text-decoration: none; }
 .ch-topology .node .title { fill: var(--fg); font-size: 13px; font-weight: 600; }
 .ch-topology .node .sub, .ch-topology text.sub { fill: var(--muted); font-size: 11px; }

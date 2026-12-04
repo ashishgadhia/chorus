@@ -11,6 +11,7 @@ import { putFile, getFile, dropFile } from "../domain/files.js";
 import { decidePermission } from "../domain/holds.js";
 import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
+import { listArtifacts, artifactView, promoteArtifact } from "../domain/artifacts.js";
 import { GovernancePatchSchema, DEFAULT_CATALOG, PRESETS } from "../domain/governance.js";
 import { ack, done, send, SendSchema, thread, viewFor, approve, deny, approvalsFor } from "../domain/messages.js";
 import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/settings.js";
@@ -101,13 +102,12 @@ export function consoleApi(ctx: Ctx): Router {
   // credential; or signs it out. Nothing but that one-time code passes through here, and it is not kept.
   const mine = (req: Request, a: AgentDoc) => { if (!req.session!.person.creator && a.ownerId !== req.session!.person._id) throw new ChorusError(403, "only the agent's owner or the creator may do that", "owner_only"); return a; };
   mountDesk(r, ctx, async (req) => mine(req, await agentOr404(req.params.id)));   // the desk: list, read, put, make, remove
-  // the agent's artifacts: every link it put on the shelf of a project it belongs to, newest first (a page, a guide, a document it published)
+  // the agent's artifacts: its ledger, newest first; a page in its out tray opens through the desk (the owner or the creator)
+  const opens = (a: ReturnType<typeof artifactView>) => ({ ...a, open: a.url ?? (a.path ? `/api/console/agents/${encodeURIComponent(a.byId)}/desk/file?path=${encodeURIComponent(a.path)}` : null) });
   r.get("/agents/:id/artifacts", wrap(async (req, res) => {
     const a = await agentOr404(req.params.id);
-    const out: Array<{ id: string; project: string; title: string; url: string; purpose: string; access: string; addedAt: string }> = [];
-    for (const p of await listProjects(ctx)) if (p.agents.some((x) => x.id === a._id)) for (const s of p.shelf) if (s.addedBy === a.name) out.push({ id: s.id, project: p.name, title: s.title, url: s.url, purpose: s.purpose, access: s.access, addedAt: new Date(s.addedAt).toISOString() });
-    out.sort((x, y) => (y.addedAt > x.addedAt ? 1 : -1));
-    res.json(out);
+    const q = req.query as Record<string, string | undefined>;
+    res.json((await listArtifacts(ctx, { byId: a._id, kind: q.kind as never, limit: q.limit ? Number(q.limit) : undefined, all: q.all === "1" })).map((x) => opens(artifactView(x))));
   }));
   const authView = (a: { ok: boolean; method: string; expiresAt: Date | null }) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt?.toISOString() ?? null });
   r.post("/agents/:id/signin", wrap(async (req, res) => { const a = mine(req, await agentOr404(req.params.id)); const m = await askDaemon(a._id, "start"); if (m.state !== "url" || !m.url) throw new ChorusError(502, m.text || "the container could not start the sign-in", "signin_failed"); res.json({ url: m.url }); }));
@@ -160,6 +160,16 @@ export function consoleApi(ctx: Ctx): Router {
     const { text } = body(z.object({ text: z.string() }), req.body);
     const brief = await setBrief(ctx, req.session!.me, p, text);
     res.json(briefView({ ...p, brief, briefHistory: [...(p.briefHistory ?? []), ...(p.brief ? [p.brief] : [])] }));
+  }));
+  r.get("/projects/:name/artifacts", wrap(async (req, res) => {
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const q = req.query as Record<string, string | undefined>;
+    res.json((await listArtifacts(ctx, { projectId: p._id, kind: q.kind as never, limit: q.limit ? Number(q.limit) : undefined, all: q.all === "1" })).map((x) => opens(artifactView(x))));
+  }));
+  r.post("/projects/:name/artifacts/:id/promote", wrap(async (req, res) => {   // promotion to Onboarding: explicit, a notice
+    const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");
+    const { purpose } = body(z.object({ purpose: z.string().max(300).optional() }), req.body ?? {});
+    res.json(opens(artifactView(await promoteArtifact(ctx, req.session!.me, p, req.params.id, purpose))));
   }));
   r.post("/projects/:name/shelf", wrap(async (req, res) => {
     const p = await projectByName(ctx, req.params.name); if (!p) throw new ChorusError(404, "no project", "no_project");

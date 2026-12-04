@@ -59,7 +59,7 @@ describe("the shelf", () => {
     expect(added.status).toBe(201);
     expect(added.body).toMatchObject({ title: "Chorus overview", addedBy: expect.any(String) });
     const texts = await notices();
-    expect(texts.some((t) => /Scope put "Canary plan" on the shelf of sandbox\. The eight steps\. \(anyone with the link\)/.test(t))).toBe(true);
+    expect(texts.some((t) => /Scope put "Canary plan" on Onboarding of sandbox\. The eight steps\. \(anyone with the link\)/.test(t))).toBe(true);
     const listing = (await h.api(creator, "GET", "/projects")).body.find((p: any) => p.name === "sandbox");
     expect(listing.shelf).toHaveLength(2);
     expect(listing.brief).toMatchObject({ version: 3, updatedBy: expect.any(String) });
@@ -74,7 +74,7 @@ describe("the shelf", () => {
     expect((await h.api(creator, "DELETE", `/projects/sandbox/shelf/${theirs}`)).status).toBe(200);
     expect((await h.api(creator, "DELETE", `/projects/sandbox/shelf/${theirs}`)).status).toBe(404);
     const texts = await notices();
-    expect(texts.some((t) => /Scope took "Canary plan" off the shelf of sandbox/.test(t))).toBe(true);
+    expect(texts.some((t) => /Scope took "Canary plan" off Onboarding of sandbox/.test(t))).toBe(true);
   });
   it("the welcome packet tells a newcomer the brief's version and the shelf's size", async () => {
     await h.api(creator, "POST", "/projects/sandbox/shelf", { title: "Read me", url: "https://example.org/read-me" });
@@ -83,6 +83,6 @@ describe("the shelf", () => {
     const sandbox = packet.projects.find((p: any) => p.project === "sandbox");
     expect(sandbox.brief).toMatchObject({ version: 3, read: "the brief tool" });
     expect(sandbox.shelf).toBe(1);
-    expect(packet.rules).toMatch(/Read the brief and the shelf/);
+    expect(packet.rules).toMatch(/Read the brief and the Onboarding list/);
   });
 });

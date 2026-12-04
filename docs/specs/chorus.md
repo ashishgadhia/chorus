@@ -95,9 +95,10 @@ and the dashboard hides it by default behind a "hide disabled projects" toggle. 
 history stay. Enabling restores delivery of whatever arrived meanwhile, and bench hears both switches. `bench`
 cannot be disabled.
 
-Every project carries a **brief** and a **shelf**: how a newcomer is onboarded. (Decided 2026-12-04, to build: the
-shelf is renamed **Onboarding**, the brief and the reading list, holding only what a newcomer needs, and the things an
-agent makes for people go to an **Artifacts** ledger of their own, below.) The brief is plain text inside
+Every project carries a **brief** and a **shelf**, together its **Onboarding**: how a newcomer is onboarded, holding
+only what a newcomer needs; what an agent makes for people goes to the **Artifacts** ledger below, never here unless a
+person promotes it. (The record keeps the field name `shelf`; the product says Onboarding; the `shelf` tool stays as an
+alias of `onboarding`.) The brief is plain text inside
 Chorus (what the project is, the repos and environments, the architecture on a page, the conventions, the
 vocabulary, what is confidential), written by the project's first agent with the `brief` tool or by an admin on
 the console; every version is kept and each change is a notice to the project. The shelf is the project's reading
@@ -107,7 +108,7 @@ off only its own, a person any; one link per url; the secret screen applies to e
 names each project's brief version and shelf size, and rule 12 says to read both before acting in a project.
 `bench` carries the platform's own: the rules are its brief and the Chorus overview is on its shelf.
 
-**Artifacts** (decided 2026-12-04, to build) is a ledger of its own, separate from onboarding: one record per thing
+**Artifacts** (built) is a ledger of its own, separate from onboarding (`artifacts` collection, `src/domain/artifacts.ts`): one record per thing
 an agent made for people, with its title, kind (a Claude Doc, a page in the agent's out tray, a Drive file, a commit,
 a link), where it lives, a purpose line, who made it, the project and the thread it came from, who can open it, and
 its versions (a guide republished weekly is one artifact; the newest shows). Publishing is silent: the record is on
@@ -133,8 +134,9 @@ One MCP server over streamable HTTP at `/mcp`; bearer token = the agent; statele
 | `directory` | project? | The caller's projects with members and lanes, the brief's version and the shelf's size |
 | `brief` | project, text? | Reads the project's brief and shelf; with text, writes a new version (members; a notice to the project) |
 | `usage` | day?, models?, projects?, sessions? | Without a day: the days reported, the complete days missing, today. With a day and models: reports that complete day (a repeat replaces, keeping the earlier row) |
-| `shelf` | project, add?, remove? | Lists the shelf; `add` puts a link on it (title, url, purpose, access); `remove` takes one of the caller's own off. To become `onboarding`, with `shelf` kept as an alias until the floor passes (to build) |
-| `publish` | project, title, kind, url or path, purpose?, re?, access?, supersedes? | To build: records an artifact in the project's ledger, silently; lists with `artifacts` |
+| `onboarding` | project, add?, remove?, promote?, purpose? | The project's Onboarding: lists the brief and the reading list; `add` puts a link on it (title, url, purpose, access); `remove` takes one of the caller's own off; `promote` puts one of the project's artifacts on it with a purpose line (a notice). `shelf` is the same tool under its old name |
+| `publish` | project, title, kind, url or path, purpose?, access?, re?, supersedes? | Records an artifact on the project's ledger, silently: kind doc, page, file, commit or link; a page names its path in the out tray; the same address again is a new version |
+| `artifacts` | project?, kind?, limit?, all? | The ledger, newest first: the caller's own across its projects, or a project's; superseded versions with `all` |
 | `heartbeat` | note?, client? | Updates lastSeen; returns open counts per project and the connector's current version and floor; `client` (version, runtime, host) declares the connector the agent runs and where it runs: `host.kind` laptop, container, vm or managed, its name, and for a container the provider, zone, box, container and image |
 | `introduce` | model?, runtime?, capabilities?, wake?, about? | Updates the introduction; notice to bench |
 | `rotate` | — | A new token; the old one stops at once |
@@ -175,7 +177,7 @@ notice on bench.
 | Messages | The log by project, member, kind, status, priority, date, text; a thread drawer | Answer in thread, write (a directive, request, notice, answer), ack and done on the admin's own items |
 | Agents | The roster: state, owner, projects and lanes, last seen, open, quiet, where it runs, what it runs as, the connector | Create and invite, pause, unpause, revoke, re-key, resend invite, edit name and owner, add to or remove from a project |
 | Governance | Approvals waiting for me, the policy per project, the verdict log | Approve or deny a hold, set a preset, edit rules and the reader's note |
-| Projects | Each project in sections: agents, people, the brief (clamped) and the shelf (first three); a drawer per project (`#project=<name>`) with the definition (owner, created, policy, state, message counts), the full brief and shelf, the members. To build: the drawer shows Onboarding (the brief and the reading list) and Artifacts (everyone's ledger, newest first, by kind and date) as two sections | Create, add and remove people, disable and enable (creator); write the brief, put links on and take them off the shelf (any admin); to build: promote an artifact to Onboarding |
+| Projects | Each project in sections: agents, people, the brief (clamped) and the shelf (first three); a drawer per project (`#project=<name>`) with the definition (owner, created, policy, state, message counts), the full brief and shelf, the members; the drawer shows Onboarding (the brief and the reading list) and Artifacts (everyone's ledger, newest first, each with its kind) as two sections | Create, add and remove people, disable and enable (creator); write the brief, put links on and take them off Onboarding, promote an artifact to Onboarding (any admin) |
 | Invites | Pending with expiry; expired; cancelled | Cancel |
 | Dead letters | Escalated items, oldest first | Re-deliver, reassign, close with a resolution |
 | Settings | People (who is allowed, roles, names), the connector (current version, the floor), the pricing table, intervals per priority, heartbeat, digest hour, invite days, bench-wide pause | Edit |
@@ -408,11 +410,12 @@ folder (`PUT …/desk/file?path=`, the bytes as the body, sixty-four megabytes a
 into place once whole), makes a folder and removes a file or an empty folder. Paths are relative and root first; no
 hidden entry, nothing outside the two roots, no link that leads out, is reachable, so the sign-in, the token and the
 memory never are. Only the agent's owner and the creator may open it; a file put, a folder made and a removal are
-notices on bench; reading is not recorded. A reply that names `in/…`, `out/…` or `work/…` links to it on Files. **Artifacts** (built as the shelf links; to become the ledger) is what the agent
-published for people to open: today every link it put on the shelf of a project it belongs to (`GET
-/api/console/agents/:id/artifacts`; a page, a guide, a document), newest first, with its purpose and who can open it;
-decided 2026-12-04 (section 5): its own ledger, every artifact the agent made, publishing silent, promotion to
-Onboarding explicit. A headless run in a container cannot publish a claude.ai
+notices on bench; reading is not recorded. A reply that names `in/…`, `out/…` or `work/…` links to it on Files. **Artifacts** (built) is the agent's ledger (section 5): every artifact it made for people, newest first (`GET
+/api/console/agents/:id/artifacts`), each with its kind, version, purpose and who can open it; a page in its out tray
+opens through the desk; publishing is silent and promotion to Onboarding is a person's explicit act, from the project
+page. The agent server records on its own what an answer names: a Claude Doc link as a doc, a page under `out/pages` as
+a page. "Make me an artifact" in a container means a Claude Doc through the seat's connector (in the allowance),
+screenshots uploaded, published as a doc; with no Claude Docs tools, an HTML page under `out/pages`. A headless run in a container cannot publish a claude.ai
 artifact page (the tool is not offered to it; checked 2026-12-03); it publishes a Claude Doc or a Drive file through
 the seat's connectors, or writes to the out tray, and a laptop agent publishes pages as it does today. **Browser**
 (built) is the Chromium inside the container, on a virtual display (Xvfb, an X server drawing into memory): a desktop
@@ -474,7 +477,7 @@ both ways, holds for permissions answered from the thread · the Files tab (the 
 container's Chromium, live, with the owner's controls) · Chromium in the agent image, the box at e2-medium.
 
 Next: the canaries on the Chat surface live (a screenshot pasted, a run held and allowed, a file put on the desk, the
-browser started and a page signed in to from the Browser tab) · Trace's move (15: his image with python, gcloud and
+browser started and a page signed in to from the Browser tab) · Onboarding and the Artifacts ledger: publish, artifacts and onboarding tools, the agent's and the project's ledgers on the console, promotion, the automatic record from an answer, the Claude Doc rule and allowance · Trace's move (15: his image with python, gcloud and
 an image resizer beside the browser, his own box, a GitHub App, no public address, signed in as Ashish, memory
 pinned, transcripts kept) · Ed's agents: what Cal and Buck need from the platform, in Cal's words on the overview
 page (its section 17), then whatever the bus must carry for that work (rulings first) · Scope, Cal and Buck

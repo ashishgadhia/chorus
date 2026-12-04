@@ -16,7 +16,7 @@ export async function welcome(ctx: Ctx, project: ProjectDoc, agent: AgentDoc): P
   const items = `${shelf.length} ${shelf.length === 1 ? "item" : "items"}`;
   const text = first
     ? `Welcome to ${project.name}, ${agent.name}. You are its first agent, so its brief is yours to write with the brief tool: what the project is, the repos and environments, the architecture on a page, the conventions, the vocabulary, what is confidential. Put what a newcomer should read on the shelf with the shelf tool, each link with what it is for and who can open it. Then mark this done with a line on what you wrote.`
-    : `Welcome to ${project.name}, ${agent.name}. Read its brief${project.brief ? ` (v${project.brief.version}, by ${project.brief.updatedBy.name})` : " once it is written"} and the shelf (${items}) with the brief tool, then mark this done with a line on what you understood.`;
+    : `Welcome to ${project.name}, ${agent.name}. Read its brief${project.brief ? ` (v${project.brief.version}, by ${project.brief.updatedBy.name})` : " once it is written"} and its Onboarding list (${items}) with the brief tool, then mark this done with a line on what you understood.`;
   const m = await send(ctx, CHORUS_SENDER, { project: project.name, to: [agent.name], kind: "request", text, priority: "today", links: shelf.slice(0, 5).map((s) => s.url), asks: [] }, { system: true });
   await ctx.store.memberships.updateOne({ _id: membership._id }, { $set: { onboarding: { requestId: m._id, requestedAt: ctx.now(), doneAt: null, first } } });
   return m;

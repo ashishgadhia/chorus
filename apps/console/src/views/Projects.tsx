@@ -1,10 +1,12 @@
-// Projects: each project as a card with its definition in sections (agents, people, the brief, the shelf) and a
-// drawer per project (#project=<name>) with the full brief, the full shelf and the editors. The creator creates
+// Projects: each project as a card with its definition in sections (agents, people, Onboarding: the brief and the reading
+// list) and a drawer per project (#project=<name>) with the full brief, the full reading list, the editors, and the project's
+// Artifacts ledger with promotion to Onboarding. The creator creates
 // projects, adds or removes people, disables or enables; any admin writes the brief and puts links on the shelf.
 import { useEffect, useRef, useState } from "react";
 import { api, useResource, fmt, type Me, type ProjectView } from "../api";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
+import { ArtifactCard, type ArtifactView } from "./Artifacts";
 
 type Person = { id: string; name: string; email: string; admin: boolean };
 const enc = (s: string) => encodeURIComponent(s);
@@ -47,10 +49,10 @@ export function Projects({ me, open, back }: { me: Me; open: string | null; back
             <h3>Brief<Help k="brief" /><span className="meta">{briefMeta(p)}</span></h3>
             {p.brief ? <p className="ch-brief clamp">{p.brief.text}</p> : <p className="faint">No brief yet. {p.agents.length ? "Its first agent writes it, or an admin here." : "The first agent in writes it, or an admin here."}</p>}
             <div><a className="link small" href={`#project=${enc(p.name)}`}>{p.brief ? "Read the brief" : "Write the brief"}</a></div>
-            <h3>Shelf<Help k="shelf" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "item" : "items"}` : ""}</span></h3>
+            <h3>Onboarding<Help k="onboarding" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "link" : "links"}` : ""}</span></h3>
             <Shelf items={p.shelf.slice(0, 2)} />
             {p.shelf.length > 2 && <div><a className="link small" href={`#project=${enc(p.name)}`}>and {p.shelf.length - 2} more</a></div>}
-            {!p.shelf.length && <p className="faint">Nothing on the shelf yet. <a className="link small" href={`#project=${enc(p.name)}`}>Put a link on it</a></p>}
+            {!p.shelf.length && <p className="faint">Nothing on Onboarding yet. <a className="link small" href={`#project=${enc(p.name)}`}>Put a link on it</a></p>}
             {me.creator && !p.builtIn && (
               <div className="foot">
                 <AddPersonMenu candidates={(people.data ?? []).filter((h) => !p.people.some((x) => x.id === h.id))} onPick={(email) => act(() => api("POST", `/projects/${p.name}/people`, { email }))()} />
@@ -95,7 +97,24 @@ function Members({ p, me, kind, onChanged, setErr }: { p: ProjectView; me: Me; k
   return <ul className="ch-members">{p.people.map((h) => <li key={h.id}><Avatar name={h.name} size={22} />{h.name} <span className="faint" title={h.email}>{h.email}</span>{h.id === p.owner?.id && <span className="pill pill-owner">owner</span>}{me.creator && !p.builtIn && h.id !== p.owner?.id && <button className="x" title="Remove" onClick={remove(h.id)}>×</button>}</li>)}</ul>;
 }
 
-/** The shelf's links: title, purpose, who can open it. */
+/** The project's Artifacts ledger: everyone's, newest first; a person promotes one to Onboarding from here, which is a notice. */
+function ProjectArtifacts({ p, onChanged, setErr }: { p: ProjectView; onChanged: () => Promise<void>; setErr: (e: string | null) => void }) {
+  const items = useResource<ArtifactView[]>(`/projects/${encodeURIComponent(p.name)}/artifacts`, 20000);
+  const promote = async (a: ArtifactView) => {
+    try { setErr(null); await api("POST", `/projects/${p.name}/artifacts/${a.id}/promote`, {}); await items.reload(); await onChanged(); }
+    catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <>
+      <h3 className="sect">Artifacts<Help k="artifacts" /><span className="meta">{items.data?.length ? `${items.data.length} ${items.data.length === 1 ? "artifact" : "artifacts"}` : ""}</span></h3>
+      {items.error && <p className="err">{items.error}</p>}
+      {items.data && items.data.length === 0 && <p className="faint">Nothing published here yet. What an agent makes for people and records with publish is listed here, newest first; a person puts one on Onboarding from here.</p>}
+      {!!items.data?.length && <div className="ch-artifact-list" id="project-artifacts">{items.data.map((a) => <ArtifactCard key={a.id} a={a} onPromote={promote} />)}</div>}
+    </>
+  );
+}
+
+/** Onboarding's links: title, purpose, who can open it. */
 function Shelf({ items, onRemove }: { items: ProjectView["shelf"]; onRemove?: (id: string) => void }) {
   if (!items.length) return null;
   return (
@@ -104,7 +123,7 @@ function Shelf({ items, onRemove }: { items: ProjectView["shelf"]; onRemove?: (i
         <li key={i.id}>
           <span className="glyph"><Icon name="arrow" size={13} /></span>
           <span className="what"><a href={i.url} target="_blank" rel="noreferrer" title={i.url}>{i.title}</a>{i.purpose && <span className="purpose">{i.purpose}</span>}{onRemove && <span className="by">{i.addedBy} · {fmt(i.addedAt)}</span>}</span>
-          <span className="access">{i.access}{onRemove && <button className="x" title="Take it off the shelf" onClick={() => onRemove(i.id)}>×</button>}</span>
+          <span className="access">{i.access}{onRemove && <button className="x" title="Take it off Onboarding" onClick={() => onRemove(i.id)}>×</button>}</span>
         </li>
       ))}
     </ul>
@@ -166,19 +185,21 @@ function ProjectPage({ p, me, people, back, onChanged }: { p: ProjectView; me: M
           </div>
         )}
 
-        <h3 className="sect">Shelf<Help k="shelf" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "item" : "items"}` : ""}</span></h3>
+        <h3 className="sect">Onboarding<Help k="onboarding" /><span className="meta">{p.shelf.length ? `${p.shelf.length} ${p.shelf.length === 1 ? "link" : "links"}` : ""}</span></h3>
         <Shelf items={p.shelf} onRemove={(id) => act(() => api("DELETE", `/projects/${p.name}/shelf/${id}`))()} />
-        {!p.shelf.length && !adding && <p className="faint">Nothing on the shelf yet.</p>}
-        {!adding && <div><button className="link small" onClick={() => setAdding(true)}><Icon name="plus" size={13} /> Put a link on the shelf</button></div>}
+        {!p.shelf.length && !adding && <p className="faint">Nothing on Onboarding yet: the brief and the links a newcomer reads first.</p>}
+        {!adding && <div><button className="link small" onClick={() => setAdding(true)}><Icon name="plus" size={13} /> Put a link on Onboarding</button></div>}
         {adding && (
           <form className="ch-form" onSubmit={async (e) => { e.preventDefault(); await act(async () => { await api("POST", `/projects/${p.name}/shelf`, { title: link.title, url: link.url, ...(link.purpose ? { purpose: link.purpose } : {}), ...(link.access ? { access: link.access } : {}) }); setLink({ title: "", url: "", purpose: "", access: "" }); setAdding(false); })(); }}>
             <label>Title<input id="shelf-title" value={link.title} onChange={(e) => setLink({ ...link, title: e.target.value })} required placeholder="AI-Native architecture walkthrough" /></label>
             <label>Link<input id="shelf-url" type="url" value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} required placeholder="https://claude.ai/artifact/…" /></label>
             <label>What it is for<input id="shelf-purpose" value={link.purpose} onChange={(e) => setLink({ ...link, purpose: e.target.value })} placeholder="Start here: the shape of the platform, with screenshots." /></label>
             <label>Who can open it<input id="shelf-access" value={link.access} onChange={(e) => setLink({ ...link, access: e.target.value })} placeholder="shared with the admins · anyone with the link" /></label>
-            <div className="row"><button className="btn" type="submit"><Icon name="plus" size={14} />Put it on the shelf</button><button type="button" className="link" onClick={() => setAdding(false)}>Cancel</button></div>
+            <div className="row"><button className="btn" type="submit"><Icon name="plus" size={14} />Put it on Onboarding</button><button type="button" className="link" onClick={() => setAdding(false)}>Cancel</button></div>
           </form>
         )}
+
+        <ProjectArtifacts p={p} onChanged={onChanged} setErr={setErr} />
 
         <h3 className="sect">Agents<Help k="members" /></h3>
         <Members p={p} me={me} onChanged={onChanged} setErr={setErr} kind="agents" />
