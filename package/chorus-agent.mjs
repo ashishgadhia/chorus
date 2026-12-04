@@ -262,15 +262,37 @@ async function fetchAttachments(m, cwd) {
   }
   return saved;
 }
+// the trays are named from the home wherever the run sits (the run's folder is ~/work in a container, or a mapped repository):
+// a file named as out/…, in/… or work/… is looked for under the home first, then under the run's folder; any other relative
+// name under the run's folder first; ~/ is the home; a full path is itself. Only files of this home or the run's folder.
+const TRAY = /^(?:in|out|work)\//;
+function namedFile(target, cwd) {
+  const home = os.homedir();
+  const t = target.startsWith("~/") ? path.join(home, target.slice(2)) : target;
+  const places = path.isAbsolute(t) ? [t] : TRAY.test(t) ? [path.resolve(home, t), path.resolve(cwd, t)] : [path.resolve(cwd, t), path.resolve(home, t)];
+  for (const file of places) {
+    if (!(file.startsWith(cwd + path.sep) || file.startsWith(home + path.sep))) continue;
+    try { if (fs.statSync(file).isFile()) return file; } catch { /* not there */ }
+  }
+  return null;
+}
 async function withAttachments(text, cwd, project) {
   const ids = [], seen = new Set(); let out = text;
-  for (const mt of [...text.matchAll(/!?\[([^\]]*)\]\(([^)\s]+)\)/g)]) {
+  const named = [];
+  for (const mt of text.matchAll(/!?\[([^\]]*)\]\(([^)\s]+)\)/g)) {   // a markdown image or link to a file on this machine
     const [whole, label, target] = mt;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#") || ids.length >= 5) continue;   // a URL stays a link
-    const file = path.resolve(cwd, target); if (seen.has(file)) continue;
-    const home = os.homedir(); if (!(file.startsWith(cwd + path.sep) || file.startsWith(home + path.sep))) continue;   // only files of this home
-    let st; try { st = fs.statSync(file); } catch { continue; } if (!st.isFile()) continue;
-    try { const f = await upload(file, project); ids.push(f.id); seen.add(file); out = out.split(whole).join(label ? `${label} (${f.name}, attached)` : `${f.name} (attached)`); }
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#")) continue;   // a URL stays a link
+    named.push({ whole, label, target });
+  }
+  // a tray path named bare in the text (out/shots/…, ~/out/…, or by its full path) attaches too; the text keeps the path,
+  // which the console links to the Files tab
+  const homeRe = os.homedir().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const bare = new RegExp(`(?:^|[\\s(\`'"])((?:~/|${homeRe}/)?(?:in|out|work)/[^\\s)\\]>'"\`]+)`, "g");
+  for (const mt of text.matchAll(bare)) named.push({ whole: null, label: null, target: mt[1].replace(/[.,;:!?]+$/, "") });
+  for (const { whole, label, target } of named) {
+    if (ids.length >= 5) break;
+    const file = namedFile(target, cwd); if (!file || seen.has(file)) continue;
+    try { const f = await upload(file, project); ids.push(f.id); seen.add(file); if (whole) out = out.split(whole).join(label ? `${label} (${f.name}, attached)` : `${f.name} (attached)`); }
     catch (e) { console.error(`attachment ${target}: ${e.message}`); }
   }
   return { text: out, attachments: ids };
@@ -292,7 +314,7 @@ async function serveItem(state, runner, m, resume) {
     "Names of things, never secret values. Nothing from this machine's credentials ever goes into a reply.",
     "To attach a capture or a file from this machine to your reply, reference it as a markdown image or link to its path, like ![the dashboard](shots/dash.png); it is uploaded with the reply (images, PDFs and text, 8 MB each, five at most).",
     "A tool outside your allowance is asked of your owner through Chorus. When the answer says Chorus is holding it, stop there: reply with what you were about to do and that you wait for the word; the run resumes when it comes.",
-    "This container has a browser: the browser tools (navigate, snapshot, click, type, fill, select, press, screenshot, wait, back, tabs) drive it, and your owner watches the same browser on the Browser tab of your console. The rules of the browser, every time: (1) when a page needs a person, a sign-in, a code, a captcha, a choice only the owner can make, call the chorus handoff tool with the reason and the address, then stop and say you wait; the owner takes the controls, hands back, and your run resumes in the same browser, so take a snapshot first and carry on. Hand off every single time it comes up, even if the owner declined one earlier: a not-now was for that moment, never a standing instruction. (2) Never type anyone's credentials yourself. (3) The screenshot tool saves each picture in your out tray and tells you the path (out/shots/…): name those paths in your reply, as a markdown image or link, so they are attached to the thread and linked; a screenshot you do not name is one nobody sees. By hand: `chorus-agent browser start|status|open --url <url>|stop`. Your desk, on the Files tab of your console: ~/in is the in tray (what your owner hands you, every attachment included, by message id); ~/out is the out tray (put what you make for your owner there: captures, guides, exports; name a file as out/… in a reply and it is attached and linked); ~/work is your workbench. A page or a document you publish (a claude.ai artifact, a Claude Doc) goes on the project's shelf with the shelf tool, title, link and purpose: your Artifacts tab lists what you put there.",
+    "This container has a browser: the browser tools (navigate, snapshot, click, type, fill, select, press, screenshot, wait, back, tabs) drive it, and your owner watches the same browser on the Browser tab of your console. The rules of the browser, every time: (1) when a page needs a person, a sign-in, a code, a captcha, a choice only the owner can make, call the chorus handoff tool with the reason and the address, then stop and say you wait; the owner takes the controls, hands back, and your run resumes in the same browser, so take a snapshot first and carry on. Hand off every single time it comes up, even if the owner declined one earlier: a not-now was for that moment, never a standing instruction. (2) Never type anyone's credentials yourself. (3) The screenshot tool saves each picture in your out tray and tells you the path (out/shots/…): name those paths in your reply, bare or as a markdown image or link, so they are attached to the thread and linked; a screenshot you do not name is one nobody sees. By hand: `chorus-agent browser start|status|open --url <url>|stop`. Your desk, on the Files tab of your console: ~/in is the in tray (what your owner hands you, every attachment included, by message id); ~/out is the out tray (put what you make for your owner there: captures, guides, exports; name a file as out/… in a reply and it is attached and linked); ~/work is your workbench. A page or a document you publish (a claude.ai artifact, a Claude Doc) goes on the project's shelf with the shelf tool, title, link and purpose: your Artifacts tab lists what you put there.",
     brief ? `The project's brief and shelf:\n\n${brief}` : "",
   ].filter(Boolean).join("\n\n");
   let prompt;

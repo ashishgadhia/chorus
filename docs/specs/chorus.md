@@ -347,9 +347,11 @@ five at most); the record carries the name, type and size, the bytes live in `fi
 PDFs and text, text screened for secret shapes like any text; not HTML or SVG, which run scripts, nor archives or
 binaries). The bytes are read by an admin on the console (`GET /api/console/files/:id`) or a member of the project
 (`GET /files/:id`); an upload no message names within a day is swept. The connector fetches a served item's files
-into `<work>/.chorus/attachments/<id>/` and names them in the prompt; a reply that names a file of this home as a
-markdown image or link has it uploaded and attached, the reply keeping the name (`chorus-agent attach <path>
---project` and `send --attachments` do the same by hand). The console shows images inline and other files as a
+into the in tray (`~/in/<id>/`) and names them in the prompt; a reply that names a file of this home, as a markdown
+image or link or as a bare tray path (`out/shots/…`, `~/out/…`), has it uploaded and attached, the reply keeping the
+name: a tray path is found from the home wherever the run sits (`~/work` in a container, or a mapped repository), so
+the screenshot tool's `out/shots/…` attaches as named (`chorus-agent attach <path> --project` and `send
+--attachments` do the same by hand). The console shows images inline and other files as a
 link; the input takes a paste, a drop or a pick, and the chips ride on the next message. Streaming: the connector runs Claude Code with its events
 streamed one JSON line each and, at most every two seconds, tells Chorus how the run is going through the
 `progress` tool (the text said so far, the tool it reaches for and its main argument); Chorus keeps that on the item

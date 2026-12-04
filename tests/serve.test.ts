@@ -170,6 +170,31 @@ describe("serve", () => {
     expect((await fetch(`${h.base}/api/console/files/${answer.attachments[0].id}`, { headers: { cookie: creator } })).status).toBe(200);
   });
 
+  it("the trays are named from the home wherever the run sits: out/… attaches from a run in the work folder, bare, as ~/out/… or as a link", async () => {
+    const bin = path.join(home, "bin-trays"); fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(path.join(home, "work"), { recursive: true }); fs.mkdirSync(path.join(home, "out", "shots"), { recursive: true });
+    const jpg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex");
+    for (const f of ["shots/a.jpg", "shots/b.jpg", "c.jpg"]) fs.writeFileSync(path.join(home, "out", f), jpg);
+    fs.writeFileSync(path.join(bin, "claude"), [
+      "#!/bin/sh",
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi`,
+      `pwd > "${path.join(home, "ran-in")}"`,
+      `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Three shots: ![the first](out/shots/a.jpg), then out/shots/b.jpg and ~/out/c.jpg. Nothing at out/shots/none.jpg.","session_id":"s-trays","total_cost_usd":0.01,"usage":{}}'`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "Three screenshots, please.", priority: "now" });
+    const prev = extraEnv; extraEnv = { PATH: `${bin}:/usr/bin:/bin`, CHORUS_WORKDIR: path.join(home, "work"), CHORUS_OUT: path.join(home, "out") };
+    try {
+      const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "claude", "--no-usage")).stdout);
+      expect(r.served).toBeGreaterThanOrEqual(1);   // alone, the run also serves what earlier tests would have
+    } finally { extraEnv = prev; }
+    expect(fs.realpathSync(fs.readFileSync(path.join(home, "ran-in"), "utf8").trim())).toBe(fs.realpathSync(path.join(home, "work")));   // the run sat in the work folder
+    const answer = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body.find((m: any) => m.kind === "answer");
+    expect(answer.text).toBe("Three shots: the first (a.jpg, attached), then out/shots/b.jpg and ~/out/c.jpg. Nothing at out/shots/none.jpg.");
+    expect(answer.attachments.map((a: any) => a.name)).toEqual(["a.jpg", "b.jpg", "c.jpg"]);
+    expect(answer.attachments.every((a: any) => a.type === "image/jpeg" && a.size === jpg.length)).toBe(true);
+  });
+
   it("a run that asks for a permission stops for the word; the item waits; the owner's word resumes it with exactly what was allowed", async () => {
     // a stand-in Claude Code: on its first run it asks Chorus for Bash (as the permission prompt tool would, by plain HTTP) and
     // stops; resumed, it reports the result
