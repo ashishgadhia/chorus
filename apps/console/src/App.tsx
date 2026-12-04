@@ -19,7 +19,10 @@ import { AgentConsole } from "./views/AgentConsole";
 import { Guide } from "./views/Guide";
 
 // the rail, in the order a person reaches for them: what waits on you, who and what you run, then the record and the ledgers
-const VIEWS = [["dashboard", "Dashboard", "pulse"], ["governance", "Governance", "shield"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["messages", "Messages", "inbox"], ["usage", "Usage", "usage"], ["invites", "Invites", "invite"], ["dead-letters", "Dead letters", "dead"], ["settings", "Settings", "settings"], ["guide", "Quick reference", "guide"]] as const;
+// The rail in three groups, a thin line between each: what runs (the dashboard, governance, the log, usage, dead letters),
+// what is set up (agents, projects, invites, settings), and the quick reference.
+const VIEWS = [["dashboard", "Dashboard", "pulse"], ["governance", "Governance", "shield"], ["messages", "Messages", "inbox"], ["usage", "Usage", "usage"], ["dead-letters", "Dead letters", "dead"], ["agents", "Agents", "agent"], ["projects", "Projects", "project"], ["invites", "Invites", "invite"], ["settings", "Settings", "settings"], ["guide", "Quick reference", "guide"]] as const;
+const GROUP_STARTS = new Set<string>(["agents", "guide"]);   // a separator before the first view of a group
 type View = (typeof VIEWS)[number][0];
 
 type Filter = { project?: string; member?: string };
@@ -79,7 +82,7 @@ export function App() {
           <button className="iconbtn ch-rail-close" onClick={() => setMenu(false)} aria-label="Close the menu"><Icon name="close" size={16} /></button>
         </div>
         <nav className="ch-nav">
-          {VIEWS.map(([k, label, icon]) => <Fragment key={k}>{k === "guide" && <div className="ch-rail-sep" role="separator" />}<a href={`#${k}`} className={route.view === k || (route.view === "talk" && k === "agents") ? "on" : ""} title={label}><Icon name={icon} size={17} /><span className="label">{label}</span>{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && held > 0 && <span className="badge spot">{held}</span>}</a></Fragment>)}
+          {VIEWS.map(([k, label, icon]) => <Fragment key={k}>{GROUP_STARTS.has(k) && <div className="ch-rail-sep" role="separator" />}<a href={`#${k}`} className={route.view === k || (route.view === "talk" && k === "agents") ? "on" : ""} title={label}><Icon name={icon} size={17} /><span className="label">{label}</span>{k === "dead-letters" && dead.data && dead.data.length > 0 && <span className="badge">{dead.data.length}</span>}{k === "governance" && held > 0 && <span className="badge spot">{held}</span>}</a></Fragment>)}
         </nav>
         <div className="ch-rail-foot">
           <div className="ch-rail-me" title={me.data.email}><Avatar name={me.data.name} size={24} /><span className="label name">{me.data.name}</span>{me.data.creator && <span className="pill pill-owner label">creator</span>}</div>
