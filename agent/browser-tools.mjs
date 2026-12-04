@@ -6,6 +6,8 @@
 // `handoff` tool and stops; the owner takes the controls, hands back, and the run resumes in the same browser.
 // With no daemon (a laptop), the tools launch a browser of their own at CHROME_PATH.
 import os from "node:os";
+import fs from "node:fs";
+import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -77,8 +79,18 @@ server.registerTool("select", { title: "Select", description: "Choose an option 
   run(async (p, { ref, value }) => { const el = await byRef(p, ref); const picked = await el.select(value); if (!picked.length) { const byText = await el.evaluate((s, v) => { const o = [...s.options].find((x) => x.text.trim() === v); if (!o) return null; s.value = o.value; s.dispatchEvent(new Event("change", { bubbles: true })); return o.value; }, value); if (!byText) throw new Error(`no option ${JSON.stringify(value)}`); } await settle(p); return text(await after(p)); }));
 server.registerTool("press", { title: "Press a key", description: "Press a key on the page: Enter, Tab, Escape, ArrowDown, a letter…", inputSchema: { key: z.string().max(30) } },
   run(async (p, { key }) => { await p.keyboard.press(key); await settle(p); return text(await after(p)); }));
-server.registerTool("screenshot", { title: "Screenshot", description: "The page as a picture (what the owner sees on the Browser tab), with its title and address.", inputSchema: { fullPage: z.boolean().optional() } },
-  run(async (p, { fullPage }) => ({ content: [{ type: "image", data: await p.screenshot({ type: "jpeg", quality: 70, fullPage: !!fullPage, encoding: "base64" }), mimeType: "image/jpeg" }, { type: "text", text: `${await p.title()}\n${p.url()}` }] })));
+const OUT = process.env.CHORUS_OUT || path.join(os.homedir(), "out");
+const slug = (s) => String(s || "page").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "page";
+const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "").replace("T", "-");
+server.registerTool("screenshot", { title: "Screenshot", description: "The page as a picture, saved in your out tray (out/shots/…) and shown to you; the answer names the file. Name it in your reply (as out/shots/…) to attach it and link to it. name: a word or two for the file.", inputSchema: { fullPage: z.boolean().optional(), name: z.string().max(60).optional() } },
+  run(async (p, { fullPage, name }) => {
+    const data = await p.screenshot({ type: "jpeg", quality: 70, fullPage: !!fullPage, encoding: "base64" });
+    const title = await p.title();
+    const file = `${stamp()}-${slug(name || title || p.url())}.jpg`;
+    fs.mkdirSync(path.join(OUT, "shots"), { recursive: true });
+    fs.writeFileSync(path.join(OUT, "shots", file), Buffer.from(data, "base64"));
+    return { content: [{ type: "image", data, mimeType: "image/jpeg" }, { type: "text", text: `${title}\n${p.url()}\nsaved as out/shots/${file} (name it in your reply to attach it)` }] };
+  }));
 server.registerTool("wait", { title: "Wait", description: "Wait for text to appear on the page, or for a number of milliseconds (at most 30000).", inputSchema: { text: z.string().max(200).optional(), ms: z.number().int().min(0).max(30000).optional() } },
   run(async (p, { text: t, ms }) => { if (t) await p.waitForFunction((s) => (document.body?.innerText || "").includes(s), { timeout: ms ?? 15000 }, t); else await sleep(ms ?? 1000); return text(await after(p)); }));
 server.registerTool("back", { title: "Back", description: "Go back one page.", inputSchema: {} },
