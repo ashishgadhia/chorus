@@ -220,6 +220,31 @@ describe("serve", () => {
     expect(texts.some((t: string) => /on Onboarding of/.test(t))).toBe(false);   // publishing is silent
   });
 
+  it("a run the last process left in flight (a restart mid-run) is started over, the thread told, instead of staying frozen", async () => {
+    const bin = path.join(home, "bin-orphan"); fs.mkdirSync(bin, { recursive: true });
+    fs.writeFileSync(path.join(bin, "claude"), [
+      "#!/bin/sh",
+      `if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"claude.ai"}'; exit 0; fi`,
+      `echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Second time around: done.","session_id":"s-orphan","total_cost_usd":0.01,"usage":{}}'`,
+      "",
+    ].join("\n"), { mode: 0o755 });
+    const asked = await h.api(creator, "POST", "/messages", { project: "sandbox", to: ["Canary"], kind: "question", text: "Start, then survive a restart.", priority: "now" });
+    // the state the dead process left behind: the item started, never finished, no hold waiting
+    const served = path.join(home, ".chorus", "Canary.served.json");
+    const state = fs.existsSync(served) ? JSON.parse(fs.readFileSync(served, "utf8")) : { handled: {}, sessions: {} };
+    state.handled[asked.body.id] = { startedAt: new Date(Date.now() - 60000).toISOString() };
+    fs.mkdirSync(path.dirname(served), { recursive: true }); fs.writeFileSync(served, JSON.stringify(state));
+    const prev = extraEnv; extraEnv = { PATH: `${bin}:/usr/bin:/bin`, CHORUS_WORKDIR: path.join(home, "work") };
+    try {
+      const r = JSON.parse((await agent("--as", "Canary", "serve", "--once", "--runner", "claude", "--no-usage")).stdout);
+      expect(r.served).toBeGreaterThanOrEqual(1);
+    } finally { extraEnv = prev; }
+    const thread = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
+    expect(thread.find((m) => m.kind === "answer")?.text).toBe("Second time around: done.");
+    const after = JSON.parse(fs.readFileSync(served, "utf8"));
+    expect(after.handled[asked.body.id].doneAt).toBeTruthy();
+  });
+
   it("a run that asks for a permission stops for the word; the item waits; the owner's word resumes it with exactly what was allowed", async () => {
     // a stand-in Claude Code: on its first run it asks Chorus for Bash (as the permission prompt tool would, by plain HTTP) and
     // stops; resumed, it reports the result

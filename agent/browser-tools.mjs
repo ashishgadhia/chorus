@@ -91,7 +91,7 @@ server.registerTool("screenshot", { title: "Screenshot", description: "The page 
     fs.writeFileSync(path.join(OUT, "shots", file), Buffer.from(data, "base64"));
     return { content: [{ type: "image", data, mimeType: "image/jpeg" }, { type: "text", text: `${title}\n${p.url()}\nsaved as out/shots/${file} (name it in your reply to attach it)` }] };
   }));
-server.registerTool("wait", { title: "Wait", description: "Wait for text to appear on the page, or for a number of milliseconds (at most 30000).", inputSchema: { text: z.string().max(200).optional(), ms: z.number().int().min(0).max(30000).optional() } },
+server.registerTool("wait", { title: "Wait", description: "Wait for text to appear on the page, or for a number of milliseconds (at most 30000). For pages, never for people: when a sign-in, a code or a choice needs the owner, call the chorus handoff tool instead of waiting.", inputSchema: { text: z.string().max(200).optional(), ms: z.number().int().min(0).max(30000).optional() } },
   run(async (p, { text: t, ms }) => { if (t) await p.waitForFunction((s) => (document.body?.innerText || "").includes(s), { timeout: ms ?? 15000 }, t); else await sleep(ms ?? 1000); return text(await after(p)); }));
 server.registerTool("back", { title: "Back", description: "Go back one page.", inputSchema: {} },
   run(async (p) => { await p.goBack({ waitUntil: "domcontentloaded", timeout: 15000 }).catch(() => null); return text(await after(p)); }));
