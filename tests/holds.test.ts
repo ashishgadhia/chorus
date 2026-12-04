@@ -27,6 +27,7 @@ describe("holds for permissions", () => {
     const thread = (await h.api(creator, "GET", `/messages/${asked.body.id}/thread`)).body as any[];
     const hold = thread.find((m) => m.permission);
     expect(hold).toMatchObject({ kind: "request", from: "Canary", re: asked.body.id, text: `I need you in my browser: site A wants a sign-in (https://a.example/login) (for ${asked.body.id})` });
+    expect(h.ctx.mail.sent.some((mail) => /needs you in its browser: your browser: site A wants a sign-in/.test(mail.subject) && /console#m=/.test(mail.text) && /Allow and Deny/.test(mail.text))).toBe(true);   // the owner hears at once, with the thread to answer on
     expect(hold.permission).toMatchObject({ toolName: "browser.handoff", summary: "your browser: site A wants a sign-in", pattern: "Browser(handoff)", decision: null, input: { reason: "site A wants a sign-in", url: "https://a.example/login" } });
     expect((await h.api(creator, "GET", "/approvals")).body.some((m: any) => m.id === hold.id)).toBe(true);
     const decided = await h.api(creator, "POST", `/messages/${hold.id}/permission`, { decision: "allow", reason: "signed in" });

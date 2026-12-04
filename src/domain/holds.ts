@@ -33,6 +33,10 @@ export async function askPermission(ctx: Ctx, agent: AgentDoc, ask: { toolName: 
   const i = ask.input && typeof ask.input === "object" ? ask.input as Record<string, unknown> : {};
   const wording = handoff ? `I need you in my browser: ${typeof i.reason === "string" && i.reason ? i.reason : "a step only you can take"}${typeof i.url === "string" && i.url ? ` (${i.url})` : ""} (for ${item._id})` : `May I run ${summarize(ask.toolName, ask.input)}? (for ${item._id})`;
   const m = await send(ctx, ref(agent), { project: item.projectName, to: [owner.name], kind: "request", text: wording, re: item.re ?? item._id, priority: "today", links: [], asks: [] }, { ungoverned: true, permission });
+  // the approver hears at once, by email, with the thread to answer on (the card there has Allow and Deny); the digest lists it too
+  try {
+    await ctx.mail.send({ to: owner.email, subject: `${agent.name} needs ${handoff ? "you in its browser" : "your word"}: ${summarize(ask.toolName, ask.input)}`, text: `${wording}\n\nAnswer on the console: ${ctx.config.PUBLIC_URL}/console#m=${m._id}\n\nAllow and Deny are on the card there. Unanswered, the run stops and waits; your word resumes it with exactly what was allowed.` });
+  } catch (e) { ctx.log.warn({ err: e, hold: m._id }, "the hold's email did not go out"); }
   const until = Date.now() + waitMs;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(50, until - Date.now()))));

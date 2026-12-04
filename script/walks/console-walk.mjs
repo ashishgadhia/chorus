@@ -156,6 +156,7 @@ if (traceTok) {
   await tc.callTool({ name: "progress", arguments: { id: asked.body.id, text: "Checking the gate on dev first: the suite ran at 06:10 and the labels gate is in it. Now the demo tenant.", step: "Bash npm test" } });
   await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1200);
   console.log("working bubble:", await page.evaluate(() => document.querySelector("#console-working .body")?.textContent?.slice(0, 40)), "| step:", await page.evaluate(() => document.querySelector("#console-working .step")?.textContent));
+  console.log("chat opened at its end:", await page.evaluate(() => { const i = document.querySelector("#console-text")?.getBoundingClientRect(); return !!i && i.bottom <= window.innerHeight + 2; }), "| console sign-out says:", await page.evaluate(() => document.querySelector("#console-signout")?.textContent?.trim()));
   console.log("activity line (working):", await page.evaluate(() => document.querySelector("#console-activity")?.textContent?.trim()));
   await page.screenshot({ path: `${OUT}/${P}console-talk-working.png` });
   // a permission hold: Trace's run asks for a tool outside its allowance; the ask lands in the thread with Allow and Deny; the creator allows, and the run has the word

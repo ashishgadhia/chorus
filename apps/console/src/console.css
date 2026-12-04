@@ -39,6 +39,7 @@ code.wrap { display: block; word-break: break-all; background: var(--sunk); bord
 .rail-collapsed .ch-rail-tools { flex-direction: column; align-items: center; }
 .ch-rail-toggle svg.flip { transform: rotate(180deg); }
 .ch-rail-sep { border-top: 1px solid var(--line); margin: 0.5rem 0.6rem; }
+.ch-rail-signout { gap: 0.4rem; padding-inline: 0.55rem 0.7rem; } .ch-rail-signout .label { font-size: 0.82rem; }   /* the console's own sign-out says so, in words, while the menu is open */
 /* the activity line in the agent console's header, on every tab; the toast when an answer lands elsewhere */
 .ch-activity { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--muted); min-width: 0; flex-wrap: wrap; }
 .ch-activity .mono { font-size: 0.78rem; }

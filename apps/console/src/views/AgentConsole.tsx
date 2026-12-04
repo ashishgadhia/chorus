@@ -71,9 +71,15 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
   const turns = thread.data ?? [];
   const waiting = turns.length > 0 && turns[turns.length - 1]!.from === me.name && !["answer"].includes(turns[turns.length - 1]!.kind);
 
-  // scroll to the newest turn
+  // the chat opens at its newest turn: on the way in (the tab, a thread), and as the thread grows; a second pass after
+  // the late layout of images and cards, so the end is the end
   const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [turns.length, waiting]);
+  useEffect(() => {
+    if (mode !== "chat") return;
+    const toEnd = () => endRef.current?.scrollIntoView({ block: "end" });
+    const raf = requestAnimationFrame(toEnd); const late = setTimeout(toEnd, 350);
+    return () => { cancelAnimationFrame(raf); clearTimeout(late); };
+  }, [mode, root, turns.length, waiting]);
 
   // read the newest answer aloud when switched on
   const spoken = useRef<string | null>(null);

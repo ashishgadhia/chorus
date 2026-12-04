@@ -67,6 +67,6 @@ export function SignOutButton({ agent, onChanged }: { agent: AgentView; onChange
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const go = async () => { setBusy(true); setErr(null); try { await api("POST", `/agents/${agent.id}/signout`); setAsking(false); onChanged(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } };
-  if (!asking) return <button className="link small" id="agent-signout" onClick={() => setAsking(true)} title={`End ${agent.name}'s claude.ai sign-in${agent.auth?.expiresAt ? ` (it expires ${fmt(agent.auth.expiresAt)})` : ""}`}>Sign out</button>;
+  if (!asking) return <button className="link small" id="agent-signout" onClick={() => setAsking(true)} title={`End ${agent.name}'s claude.ai sign-in in its container${agent.auth?.expiresAt ? ` (it expires ${fmt(agent.auth.expiresAt)})` : ""}. Your own console sign-out is at the bottom of the menu.`}>Sign {agent.name} out of Claude</button>;
   return <span className="row-inline small"><span className="muted">Sign {agent.name} out of claude.ai?</span><button className="btn small danger" onClick={go} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button><button className="link small" onClick={() => setAsking(false)} disabled={busy}>Keep</button>{err && <span className="err">{err}</span>}</span>;
 }

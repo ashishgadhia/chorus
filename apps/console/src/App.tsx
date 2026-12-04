@@ -88,7 +88,7 @@ export function App() {
           <div className="ch-rail-me" title={me.data.email}><Avatar name={me.data.name} size={24} /><span className="label name">{me.data.name}</span>{me.data.creator && <span className="pill pill-owner label">creator</span>}</div>
           <div className="ch-rail-tools">
             <button className="iconbtn" onClick={toggle} title={theme === "light" ? "Switch to the dark stage" : "Switch to light"} aria-label="Toggle theme"><Icon name={theme === "light" ? "moon" : "sun"} size={16} /></button>
-            <button className="iconbtn" onClick={async () => { await fetch("/auth/signout", { method: "POST" }); location.reload(); }} title="Sign out" aria-label="Sign out"><Icon name="signout" size={16} /></button>
+            <button className="iconbtn ch-rail-signout" id="console-signout" onClick={async () => { await fetch("/auth/signout", { method: "POST" }); location.reload(); }} title="Sign out of the console" aria-label="Sign out of the console"><Icon name="signout" size={16} /><span className="label">Sign out</span></button>
             <button className="iconbtn ch-rail-toggle" id="rail-toggle" onClick={() => setCollapsed(!collapsed)} title={collapsed ? "Expand the menu" : "Collapse the menu to its icons"} aria-label={collapsed ? "Expand the menu" : "Collapse the menu"}><Icon name="back" size={16} className={collapsed ? "flip" : ""} /></button>
           </div>
         </div>
