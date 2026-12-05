@@ -268,8 +268,10 @@ if (traceTok) {
   await page.click("#browser-start"); await settle(1500);
   await page.click("#browser-take"); await settle(800);
   console.log("browser:", await page.evaluate(() => document.querySelector(".ch-browser-bar")?.textContent?.trim().slice(0, 80)), "| frame shown:", await page.evaluate(() => { const i = document.querySelector(".ch-browser-stage img"); return !!i && i.style.display !== "none" && i.naturalWidth > 0; }), "| controls:", await page.evaluate(() => !!document.querySelector("#browser-controls")));
+  console.log("handoff banner:", await page.evaluate(() => document.querySelector("#browser-handoff")?.textContent?.trim().slice(0, 120)), "| framed:", await page.evaluate(() => getComputedStyle(document.querySelector(".ch-browser-stage")).boxShadow !== "none"));
   await page.screenshot({ path: `${OUT}/${P}console-browser.png` });
-  await page.click("#browser-give"); await settle(400);
+  await page.click("#browser-give-banner"); await settle(400);
+  console.log("after hand back: banner gone:", await page.evaluate(() => !document.querySelector("#browser-handoff")), "| controls pill gone:", await page.evaluate(() => !document.querySelector("#browser-controls")));
   // the sign-in card: Trace's container says it waits for a sign-in (its heartbeat); the creator signs it in from the console, the stand-in daemon playing Claude Code
   const tc3 = new C2({ name: "walk-trace-3", version: "0" });
   await tc3.connect(new T2(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
@@ -287,6 +289,27 @@ if (traceTok) {
   await page.screenshot({ path: `${OUT}/${P}console-agent-signin-done.png` });
   daemon.close();
 }
+// how an agent runs: the owner sets the model, the effort and the turn limit on its page; the next heartbeat brings it back
+await page.goto(`${BASE}/console#agent=Trace`, { waitUntil: "networkidle0" }); await settle(800);
+console.log("agent page:", await page.evaluate(() => `${document.readyState} h2=${document.querySelector(".ch-page h2, h2")?.textContent?.trim().slice(0, 30)} run=${!!document.querySelector("#run-model")}`));
+await page.evaluate(() => { const s = document.querySelector("#run-model"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "claude-fable-5-1"); s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(300);
+await page.evaluate(() => { const s = document.querySelector("#run-effort"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "high"); s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(300);
+console.log("picked:", await page.evaluate(() => `${document.querySelector("#run-model")?.value} ${document.querySelector("#run-effort")?.value}`));
+await page.evaluate(() => { const i = document.querySelector("#run-turns"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "40"); i.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(300);
+await page.evaluate(() => document.querySelector("#run-save").click()); await settle(1500);   // (a puppeteer click or select on this page hangs its protocol call after the first state change; the page itself is fine)
+console.log("runs:", await page.evaluate(() => document.querySelector("#agent-model")?.textContent?.trim()));
+{
+  const { Client: C4 } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StreamableHTTPClientTransport: T4 } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  const tc4 = new C4({ name: "walk-trace-4", version: "0" });
+  await tc4.connect(new T4(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
+  const hb = await tc4.callTool({ name: "heartbeat", arguments: { ran: { model: "claude-fable-5-1" } } });
+  console.log("heartbeat run:", JSON.stringify(JSON.parse(hb.content[0].text).run));
+  await tc4.close();
+}
+await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await page.goto(`${BASE}/console#agent=Trace`, { waitUntil: "networkidle0" }); await settle(800);
+console.log("runs after heartbeat:", await page.evaluate(() => document.querySelector("#agent-model")?.textContent?.trim()));
+await page.screenshot({ path: `${OUT}/${P}console-agent-runs.png` });
 await page.goto(`${BASE}/console#projects`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-head .btn")].find((b) => b.textContent.includes("New project"))?.click(); }); await settle(400);
 console.log("new project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()));

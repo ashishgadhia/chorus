@@ -51,7 +51,16 @@ export interface AgentView {
   auth?: { ok: boolean; method: string; expiresAt: string | null; at: string } | null;   // the sign-in its runs draw on: ok or waiting, how (claude.ai | claude.ai token | api key | none | held), its end date
   terminal?: boolean;                            // its container's daemon is connected
   daemon?: { tmux: boolean; signin: boolean; desk: boolean; browser: boolean } | null;   // what that daemon offers: the terminal, the sign-in, the desk, the browser
+  run?: { model: string | null; effort: string | null; maxTurns: number | null; at: string; by: string } | null;   // how the owner wants its runs to go; the connector reads it at every heartbeat
+  ran?: { model: string; at: string } | null;   // the model its last run used, as the run reported it
 }
+/** The models an owner can pick for an agent's runs; the id is what Claude Code's --model takes. */
+export const RUN_MODELS = [
+  { id: "claude-fable-5-2", label: "Fable 5.2" }, { id: "claude-fable-5-1", label: "Fable 5.1" }, { id: "claude-opus-5-5", label: "Opus 5.5" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5" }, { id: "claude-haiku-5-5", label: "Haiku 5.5" },
+];
+export const RUN_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export const modelLabel = (id: string | null | undefined) => !id ? "" : (RUN_MODELS.find((m) => m.id === id)?.label ?? id);
 /** One entry of an agent's desk: a file with its type, or a folder. */
 export interface DeskEntry { name: string; kind: "file" | "dir"; size: number; mtime: string; type?: string }
 export const deskUrl = (agentId: string, path: string, download = false) => `/api/console/agents/${encodeURIComponent(agentId)}/desk/file?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`;

@@ -64,7 +64,7 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
   const type = (e: React.FormEvent) => { e.preventDefault(); if (!typed) return; input({ type: "text", text: typed }); setTyped(""); stage.current?.focus(); };
 
   return (
-    <div className="ch-browser" id="browser-pane">
+    <div className={`ch-browser ${running && controls ? "handoff" : ""}`} id="browser-pane">
       <div className="ch-browser-bar">
         <span className={`dot ${state === "open" ? "open" : state === "starting" || state === "connecting" ? "connecting" : "offline"}`} />
         <span>{text}</span>
@@ -84,6 +84,11 @@ export function BrowserPane({ agentId, agentName, online }: { agentId: string; a
         {running && controls && <form onSubmit={type} title="Send a whole line to the page, for a password or a code; Enter sends it"><input id="browser-type" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="type a line…" aria-label="Type a line" /><button className="btn small" type="submit" disabled={!typed}>Type</button><button className="btn small" type="button" onClick={() => { input({ type: "keydown", key: "Enter" }); input({ type: "keyup", key: "Enter" }); }}>Enter</button></form>}
         {note && <span className="faint small">{note}</span>}
       </div>
+      {running && controls && <div className="ch-browser-handoff" id="browser-handoff" role="status">
+        <Icon name="key" size={16} />
+        <span><strong>You have the controls.</strong> {agentName} is waiting for you to finish in its browser. When you are done, hand back and it carries on from where you left the page.</span>
+        <button className="btn" id="browser-give-banner" onClick={() => sendRef.current({ t: "give" })}><Icon name="check" size={14} />Hand back to {agentName}</button>
+      </div>}
       <div ref={stage} className={`ch-browser-stage ${controls ? "controls" : ""}`} tabIndex={0} aria-label={`${agentName}'s browser${controls ? ", under your control" : ""}`}
         onMouseMove={(e) => { if (!controls || Date.now() - moveAt.current < 40) return; moveAt.current = Date.now(); const p = at(e.clientX, e.clientY); if (p) input({ type: "move", ...p }); }}
         onMouseDown={(e) => { if (!running || !frame) return; e.preventDefault(); stage.current?.focus(); take(); const p = at(e.clientX, e.clientY); if (p) sendRef.current({ t: "input", ev: { type: "down", ...p, button: e.button, clicks: e.detail || 1 } }); }}

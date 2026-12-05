@@ -9,7 +9,7 @@ import { mountDesk } from "./desk.js";
 import { rawFileBody, uploadMeta, sendFile } from "./files.js";
 import { putFile, getFile, dropFile } from "../domain/files.js";
 import { decidePermission } from "../domain/holds.js";
-import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn } from "../domain/agents.js";
+import { createAgent, CreateAgentSchema, pause, unpause, revoke, rekey, updateAgent, rosterView, issueInvite, ref, effectiveHost, signedIn, setRun } from "../domain/agents.js";
 import { createProject, listProjects, projectByName, addMember, removeMember, updateGovernance, governanceOf, setProjectEnabled, setBrief, addShelfItem, removeShelfItem, briefView, ShelfItemSchema } from "../domain/projects.js";
 import { listArtifacts, artifactView, promoteArtifact } from "../domain/artifacts.js";
 import { summarize, HANDOFF } from "../domain/permission.js";
@@ -19,7 +19,7 @@ import { getSettings, updateSettings, SettingsPatchSchema } from "../domain/sett
 import { usageSummary } from "../domain/usage.js";
 import { onboardingState } from "../domain/onboarding.js";
 import { CONNECTOR_VERSION } from "../connector.js";
-import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, type MemberRef, type AgentDoc } from "../domain/types.js";
+import { CHORUS_SENDER, ChorusError, KINDS, PRIORITIES, BENCH, RunPatchSchema, type MemberRef, type AgentDoc } from "../domain/types.js";
 import { systemNotice } from "../domain/messages.js";
 
 const wrap = (fn: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => fn(req, res).catch(next);
@@ -95,6 +95,7 @@ export function consoleApi(ctx: Ctx): Router {
   }));
   const agentOr404 = async (id: string) => { const a = await ctx.store.agents.findOne({ _id: id }); if (!a) throw new ChorusError(404, `no agent ${id}`, "no_agent"); return a; };
   r.patch("/agents/:id", requireCreator, wrap(async (req, res) => { const a = await updateAgent(ctx, req.session!.me, await agentOr404(req.params.id), body(z.object({ name: z.string().optional(), ownerEmail: z.string().email().optional() }), req.body)); res.json({ id: a._id, name: a.name, ownerId: a.ownerId }); }));
+  r.patch("/agents/:id/run", wrap(async (req, res) => { const a = mine(req, await agentOr404(req.params.id)); const out = await setRun(ctx, req.session!.me, a, body(RunPatchSchema, req.body)); res.json({ id: out._id, run: out.run ? { model: out.run.model, effort: out.run.effort, maxTurns: out.run.maxTurns, at: out.run.at.toISOString(), by: out.run.by } : null }); }));
   r.post("/agents/:id/pause", wrap(async (req, res) => { const a = await pause(ctx, req.session!.me, await agentOr404(req.params.id), req.body?.reason); res.json({ id: a._id, state: a.state }); }));
   r.post("/agents/:id/unpause", wrap(async (req, res) => { const a = await unpause(ctx, req.session!.me, await agentOr404(req.params.id)); res.json({ id: a._id, state: a.state }); }));
   r.post("/agents/:id/revoke", wrap(async (req, res) => { const { agent, reopened } = await revoke(ctx, req.session!.me, await agentOr404(req.params.id), req.body?.reason); res.json({ id: agent._id, state: agent.state, reopened }); }));
@@ -257,7 +258,7 @@ export function consoleApi(ctx: Ctx): Router {
     const openByAgent = new Map<string, number>();
     for (const a of agents) openByAgent.set(a._id, await ctx.store.messages.countDocuments({ recipients: { $elemMatch: { id: a._id, kind: "agent", ackedAt: null, deliveredAt: { $ne: null } } } }));
     const light = (a: typeof agents[number]) => a.state === "active" ? (a.lastSeen && now.getTime() - a.lastSeen.getTime() <= settings.heartbeatMinutes * 60000 ? "green" : "yellow") : a.state === "paused" || a.state === "revoked" ? "red" : "grey";
-    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.introduction?.model ?? null, client: a.client?.version ?? null, host: effectiveHost(a.client), runtime: a.client?.runtime ?? a.introduction?.runtime ?? null,
+    const agentViews = agents.map((a) => ({ id: a._id, name: a.name, state: a.state, light: light(a), lastSeen: a.lastSeen?.toISOString() ?? null, owner: pname(a.ownerId), open: openByAgent.get(a._id) ?? 0, model: a.run?.model ?? a.ran?.model ?? a.introduction?.model ?? null, client: a.client?.version ?? null, host: effectiveHost(a.client), runtime: a.client?.runtime ?? a.introduction?.runtime ?? null,
       projects: memberships.filter((m) => m.memberId === a._id).map((m) => ({ id: m.projectId, name: projects.find((p) => p._id === m.projectId)?.name ?? "", lane: m.lane, onboarding: onboardingState(m) })) }));
     const projectViews = [];
     for (const p of projects) {

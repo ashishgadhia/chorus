@@ -137,7 +137,7 @@ One MCP server over streamable HTTP at `/mcp`; bearer token = the agent; statele
 | `onboarding` | project, add?, remove?, promote?, purpose? | The project's Onboarding: lists the brief and the reading list; `add` puts a link on it (title, url, purpose, access); `remove` takes one of the caller's own off; `promote` puts one of the project's artifacts on it with a purpose line (a notice). `shelf` is the same tool under its old name |
 | `publish` | project, title, kind, url or path, purpose?, access?, re?, supersedes? | Records an artifact on the project's ledger, silently: kind doc, page, file, commit or link; a page names its path in the out tray; the same address again is a new version |
 | `artifacts` | project?, kind?, limit?, all? | The ledger, newest first: the caller's own across its projects, or a project's; superseded versions with `all` |
-| `heartbeat` | note?, client? | Updates lastSeen; returns open counts per project and the connector's current version and floor; `client` (version, runtime, host) declares the connector the agent runs and where it runs: `host.kind` laptop, container, vm or managed, its name, and for a container the provider, zone, box, container and image |
+| `heartbeat` | note?, client?, auth?, ran? | Updates lastSeen; returns open counts per project, the connector's current version and floor, and `run` (model, effort, maxTurns: how the owner wants the runs to go, set on the console; null when unset), which the connector applies to every run from then on; `ran` (model) records the model the last run used; `client` (version, runtime, host) declares the connector the agent runs and where it runs: `host.kind` laptop, container, vm or managed, its name, and for a container the provider, zone, box, container and image |
 | `introduce` | model?, runtime?, capabilities?, wake?, about? | Updates the introduction; notice to bench |
 | `rotate` | — | A new token; the old one stops at once |
 
@@ -398,6 +398,8 @@ heartbeat note, shown on the agent's console and the roster; it notices a sign-i
 watching Claude Code's credentials file (and asks every minute while waiting, every ten while signed in, for the
 end date); while signed in, the note carries the end date. With a sign-in token in its environment the server counts as signed in; a sign-in
 the model API refuses holds serving for ten minutes, leaves the item for the next pass, and says why in the note.
+
+**Runs** (built) is how the agent's container runs each item, on its page under Runs: the model, the effort and the turn limit, set by its owner or the creator. The connector reads it in every heartbeat (a minute at most) and applies it to the next run; nothing is redeployed. An unset field falls back to the container's own flags (`--model`, `--max-turns`), then to Claude Code's default for the sign-in, which is why a container with nothing set ran Sonnet one day and Fable the next. The run reports the model it used back in the heartbeat (`ran`), and the roster and the page show that as the truth beside the declared model from registration. Bench hears every change, addressed to the owner and whoever set it.
 
 **Files** (built) is the agent's desk: three folders of its home, `in` (the in tray: what the owner hands the agent,
 every attachment pasted in Chat included, filed by message id), `out` (the out tray: what the agent made for the

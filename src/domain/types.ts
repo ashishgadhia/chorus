@@ -46,7 +46,23 @@ export interface AgentDoc {
   connectorNoticedDay?: string | null;
   usageNudgedDay?: string | null;
   stateHistory: Array<{ state: AgentState; at: Date; by: string; note?: string }>;
+  run?: RunSettings | null;       // how its runs are to go, set on the console by its owner; the connector reads it in every heartbeat
+  ran?: RanInfo | null;           // the model its last run used, as the connector reported it from the run itself
 }
+
+/** How an agent's runs go, set by its owner on the console: the model, the effort and the turn limit. A null field falls
+ *  back to the connector's own flag, then to Claude Code's default for the sign-in. */
+export interface RunSettings { model: string | null; effort: RunEffort | null; maxTurns: number | null; at: Date; by: string }
+export type RunEffort = (typeof RUN_EFFORTS)[number];
+export const RUN_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const RunPatchSchema = z.object({
+  model: z.string().regex(/^[a-z0-9][a-z0-9.\-]{2,79}$/, "a model id, like claude-fable-5-1").nullable().optional(),
+  effort: z.enum(RUN_EFFORTS).nullable().optional(),
+  maxTurns: z.number().int().min(1).max(400).nullable().optional(),
+});
+export type RunPatch = z.infer<typeof RunPatchSchema>;
+/** The model an agent's last run used, from the run's own stream, and when. */
+export interface RanInfo { model: string; at: Date }
 
 export interface ClientInfo { version: number; runtime?: string; via: "heartbeat" | "introduce" | "header"; seenAt: Date; host?: HostInfo | null }
 /** The sign-in an agent's runs draw on: ok or waiting, how (claude.ai, a claude.ai token, an api key, none), its end date if it has one, and when this was last said. */

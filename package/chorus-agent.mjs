@@ -19,6 +19,8 @@
 //   are done without an answer back. The record of what was served is ~/.chorus/<name>.served.json. With no model
 //   key in the environment the server waits for the owner's claude.ai sign-in (claude auth status) and says so in its
 //   heartbeat; a sign-in has an end date, and the heartbeat carries it while it lasts.
+//   The heartbeat (every minute) brings back how the owner wants the runs to go, set on the console: the model, the
+//   effort and the turn limit win over --model and --max-turns; it carries back the model the last run used.
 //   register <invite link> [--model --runtime --capabilities --about]   |   token <name> <token> [--url <chorus>]
 //
 // The token lives in ~/.chorus/<name>.token (mode 600), the endpoint in ~/.chorus/<name>.json, never in a repository.
@@ -39,6 +41,7 @@ const argv = process.argv.slice(2);
 const flags = {}; const positional = [];
 for (let i = 0; i < argv.length; i++) { if (argv[i].startsWith("--")) { const k = argv[i].slice(2); const v = argv[i + 1] !== undefined && !argv[i + 1].startsWith("--") ? argv[++i] : "true"; flags[k] = v; } else positional.push(argv[i]); }
 const [command, ...rest] = positional;
+const LIB = process.env.CHORUS_AGENT_LIB === "1";   // imported by a test for its pure helpers: no command runs
 const out = (v) => console.log(typeof v === "string" ? v : JSON.stringify(v, null, 2));
 const die = (m) => { console.error(m); process.exit(1); };
 const slug = (name) => name.toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
@@ -130,7 +133,7 @@ function mapProjects(names) {
 }
 function safeDirs(dir) { try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules").map((e) => path.join(dir, e.name)); } catch { return []; } }
 
-if (!command) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|attach|ack|done|thread|directory|policy|brief|onboarding|shelf|publish|artifacts|usage|heartbeat|introduce|rotate|rules> …`);
+if (!command && !LIB) die(`chorus-agent v${VERSION}. usage: setup <invite-link> | register <invite-link> | token <name> <token> [--url u] | --as <name> <session-start|install|usage-report|inbox|send|attach|ack|done|thread|directory|policy|brief|onboarding|shelf|publish|artifacts|usage|heartbeat|introduce|rotate|rules> …`);
 
 if (command === "setup" || command === "register") {
   const link = rest[0]; if (!link) die(`${command} needs the invite link`);
@@ -158,10 +161,10 @@ if (command === "token") {
   out(`token for ${name} stored at ${tokenPath(name)}`); process.exit(0);
 }
 
-const as = flags.as; if (!as) die("--as <agent-name> is required (the name whose token is in ~/.chorus)");
+const as = flags.as || (LIB ? "library" : null); if (!as) die("--as <agent-name> is required (the name whose token is in ~/.chorus)");
 const file = tokenPath(as);
-if (!fs.existsSync(file)) die(`no token for ${as} at ${file}; run setup with your invite link first`);
-const token = fs.readFileSync(file, "utf8").trim();
+if (!fs.existsSync(file) && !LIB) die(`no token for ${as} at ${file}; run setup with your invite link first`);
+const token = LIB && !fs.existsSync(file) ? "" : fs.readFileSync(file, "utf8").trim();
 const conf = readJson(confPath(as), {});
 const BASE = (process.env.CHORUS_URL || conf.url || DEFAULT_URL).replace(/\/$/, "");
 const runtime = flags.runtime || `Claude Code on ${os.hostname()}`;
@@ -188,17 +191,28 @@ function cwdFor(project) {
 // a tool call, in a few words, for the step line: the tool and its main argument
 const brief = (v) => { const s = typeof v === "string" ? v : v == null ? "" : JSON.stringify(v); return s.length > 80 ? s.slice(0, 77) + "…" : s; };
 const stepOf = (name, input) => { const i = input && typeof input === "object" ? input : {}; const arg = i.command ?? i.file_path ?? i.pattern ?? i.url ?? i.query ?? i.path ?? i.id ?? Object.values(i)[0]; return `${String(name).replace(/^mcp__chorus__/, "chorus ")} ${brief(arg)}`.trim(); };
+// how the runs go: what the owner set on the console (read in every heartbeat), over the flags this process started with,
+// over Claude Code's default for the sign-in; and the model the last run used, told back in the next heartbeat
+let runCfg = null, lastRan = null;
+const turnLimit = (run = runCfg) => Number(run?.maxTurns || flags["max-turns"] || 25);
+const runWords = (run) => run ? [run.model ? `model ${run.model}` : "the default model", run.effort ? `effort ${run.effort}` : null, run.maxTurns ? `${run.maxTurns} turns` : null].filter(Boolean).join(", ") : "the defaults";
+/** The claude command line for one item: pure, so a test can hold it against the settings it came from. */
+export function claudeArgs({ prompt, system, session, allowed, run = runCfg, fl = flags }) {
+  const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--max-turns", String(Number(run?.maxTurns || fl["max-turns"] || 25)), "--append-system-prompt", system];
+  if (session) args.push("--resume", session);
+  if (fl.allowed || allowed?.length) args.push("--allowedTools", ...list(fl.allowed || ""), ...(allowed || []));   // the standing allowance, plus exactly what the owner allowed for this run
+  if (fl.holds !== "false") args.push("--permission-prompt-tool", "mcp__chorus__ask");   // anything else is asked of the owner through Chorus
+  if (fl["permission-mode"]) args.push("--permission-mode", fl["permission-mode"]);
+  const model = run?.model || fl.model; if (model) args.push("--model", model);
+  if (run?.effort) args.push("--effort", run.effort);
+  return args;
+}
 const runners = {
   echo: async ({ prompt }) => ({ text: `echo: ${prompt.split("\n\n").slice(1).join("\n\n")}`, session: "echo-session" }),
   // Claude Code headless, its events streamed one JSON line each: the text as it grows and the tools it reaches for go to
   // onProgress (the thread shows them while the run lasts); the result line is the answer
   claude: async ({ prompt, system, cwd, session, onProgress, allowed }) => {
-    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--max-turns", String(flags["max-turns"] || 25), "--append-system-prompt", system];
-    if (session) args.push("--resume", session);
-    if (flags.allowed || allowed?.length) args.push("--allowedTools", ...list(flags.allowed || ""), ...(allowed || []));   // the standing allowance, plus exactly what the owner allowed for this run
-    if (flags.holds !== "false") args.push("--permission-prompt-tool", "mcp__chorus__ask");   // anything else is asked of the owner through Chorus
-    if (flags["permission-mode"]) args.push("--permission-mode", flags["permission-mode"]);
-    if (flags.model) args.push("--model", flags.model);
+    const args = claudeArgs({ prompt, system, session, allowed });
     let result = null, turns = [], partial = "", step = null, tail = "";
     const said = () => [...turns, partial].filter(Boolean).join("\n\n").slice(-3000);
     const onLine = (line) => {
@@ -209,6 +223,7 @@ const runners = {
         else if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use") { step = String(ev.content_block.name).replace(/^mcp__chorus__/, "chorus "); onProgress?.({ text: said(), step }); }
         else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { partial += ev.delta.text; onProgress?.({ text: said(), step }); }
       } else if (j.type === "assistant") {
+        if (typeof j.message?.model === "string" && !j.message.model.startsWith("<")) lastRan = j.message.model;
         const blocks = j.message?.content || [];
         const txt = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
         partial = ""; if (txt) turns.push(txt);
@@ -226,7 +241,7 @@ const runners = {
     });
     const j = result;
     if (!j) return { text: (said() || tail).trim().slice(0, 19000) || "(no answer)" };
-    if (j.subtype === "error_max_turns") return { text: `I stopped at the turn limit (${flags["max-turns"] || 25} tool turns for one message) before finishing. Say "continue" and I pick up where I left off.`, session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
+    if (j.subtype === "error_max_turns") return { text: `I stopped at the turn limit (${turnLimit()} tool turns for one message) before finishing. Say "continue" and I pick up where I left off.`, session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
     if (j.is_error) throw new Error(String(j.result || j.subtype || "claude reported an error").slice(0, 400));
     return { text: String(j.result ?? "").trim() || "(no answer)", session: j.session_id, usage: j.usage, cost: j.total_cost_usd, turns: j.num_turns };
   },
@@ -435,7 +450,12 @@ if (command === "serve") {
       const mark = credentialsMark(), since = Date.now() - authAt;
       if (mark !== credentials || since > 10 * 60000 || (!auth.ok && since > 60000)) { auth = authStatus(); authAt = Date.now(); credentials = mark; }
       const note = authNote(auth);
-      if (note !== noted || Date.now() - lastHeartbeat > 5 * 60000) { await call("heartbeat", { client: clientInfo, note, auth: authReport(auth) }); lastHeartbeat = Date.now(); if (note !== noted) console.error(`${as}: ${note}`); noted = note; }
+      if (note !== noted || Date.now() - lastHeartbeat > 60000) {   // every minute: the heartbeat also brings back how the owner wants the runs to go
+        const hb = await call("heartbeat", { client: clientInfo, note, auth: authReport(auth), ...(lastRan ? { ran: { model: lastRan } } : {}) }); lastHeartbeat = Date.now();
+        if (note !== noted) console.error(`${as}: ${note}`); noted = note;
+        const next = hb && typeof hb === "object" && hb.run ? hb.run : null;
+        if (JSON.stringify(next) !== JSON.stringify(runCfg)) { runCfg = next; console.error(`${as}: runs with ${runWords(runCfg)}`); }
+      }
       if (auth.ok) {
         const today = nyDay(new Date());
         if (usageDay !== today && flags["no-usage"] !== "true") { try { const u = await reportMissing({ dryRun: false }); if (u.reported.length) console.error(`usage reported: ${u.reported.join("; ")}`); } catch (e) { console.error(`usage: ${e.message}`); } usageDay = today; }
@@ -561,9 +581,10 @@ try {
     case "introduce": result = await call("introduce", { client: clientInfo, ...(flags.model ? { model: flags.model } : {}), ...(flags.runtime ? { runtime: flags.runtime } : {}), ...(flags.capabilities ? { capabilities: list(flags.capabilities) } : {}), ...(flags.about ? { about: flags.about } : {}), ...(flags["wake-address"] ? { wake: { kind: "push", address: flags["wake-address"] } } : {}) }); break;
     case "rotate": { const r = await call("rotate"); fs.writeFileSync(file, r.token + "\n", { mode: 0o600 }); result = { rotated: true, tokenStoredAt: file, note: "if the connector is in Claude Code, run install and add it again with the new token" }; break; }
     case "rules": { const r = await rpc("resources/read", { uri: "chorus://rules" }); result = r.contents?.[0]?.text ?? ""; break; }
+    case undefined: break;   // imported as a library
     default: die(`unknown command ${command}`);
   }
-  out(result);
+  if (!LIB) out(result);
 } catch (e) {
   console.error(String(e?.message ?? e));
   process.exitCode = 1;
