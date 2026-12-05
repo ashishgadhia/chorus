@@ -48,27 +48,49 @@ export interface AgentDoc {
   stateHistory: Array<{ state: AgentState; at: Date; by: string; note?: string }>;
   run?: RunSettings | null;       // how its runs are to go, set on the console by its owner; the connector reads it in every heartbeat
   ran?: RanInfo | null;           // the model its last run used, as the connector reported it from the run itself
+  limits?: LimitsInfo | null;     // the sign-in's usage limits, as the connector last reported them in a heartbeat
 }
 
 /** How an agent's runs go, set by its owner on the console: the model, the effort and the turn limit. A null field falls
  *  back to the connector's own flag, then to Claude Code's default for the sign-in. */
-export interface RunSettings { model: string | null; effort: RunEffort | null; maxTurns: number | null; at: Date; by: string }
+export interface RunSettings { model: string | null; effort: RunEffort | null; maxTurns: number | null; permissionMode: PermissionMode | null; at: Date; by: string }
 export type RunEffort = (typeof RUN_EFFORTS)[number];
 export const RUN_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+/** Claude Code's permission modes, as its --permission-mode takes them. manual asks (a hold through Chorus) for anything
+ *  outside the allowance; acceptEdits lets file edits through; auto lets Claude Code's classifier judge each action;
+ *  plan is read-only; dontAsk denies whatever would need a word; bypassPermissions asks nothing (the creator only). */
+export const PERMISSION_MODES = ["manual", "acceptEdits", "auto", "plan", "dontAsk", "bypassPermissions"] as const;
+export type PermissionMode = (typeof PERMISSION_MODES)[number];
 export const RunPatchSchema = z.object({
   model: z.string().regex(/^[a-z0-9][a-z0-9.\-]{2,79}$/, "a model id, like claude-fable-5-1").nullable().optional(),
   effort: z.enum(RUN_EFFORTS).nullable().optional(),
   maxTurns: z.number().int().min(1).max(400).nullable().optional(),
+  permissionMode: z.enum(PERMISSION_MODES).nullable().optional(),
 });
+/** The sign-in's usage limits, as the connector last saw them: the windows (5-hour, weekly, per model) with their
+ *  utilization in percent and reset time, and the usage credits when the plan has them. From the claude.ai usage
+ *  endpoint (source endpoint, the full picture) or from the rate-limit lines of a run (source run, the window the API
+ *  spoke of). */
+export interface LimitWindow { key: string; label: string; utilization: number; resetsAt: Date | null; status: string | null }
+export interface LimitsInfo { source: "endpoint" | "run"; plan: string | null; windows: LimitWindow[]; credits: { used: number; limit: number | null; currency: string; enabled: boolean } | null; at: Date }
+const IsoOrNull = z.string().max(40).nullable().optional();
+export const LimitsReportSchema = z.object({
+  source: z.enum(["endpoint", "run"]),
+  plan: z.string().max(40).nullable().optional(),
+  windows: z.array(z.object({ key: z.string().max(60), label: z.string().max(60), utilization: z.number().min(0).max(10000), resetsAt: IsoOrNull, status: z.string().max(30).nullable().optional() })).max(16),
+  credits: z.object({ used: z.number().min(0), limit: z.number().min(0).nullable(), currency: z.string().max(8), enabled: z.boolean() }).nullable().optional(),
+});
+export type LimitsReport = z.infer<typeof LimitsReportSchema>;
 export type RunPatch = z.infer<typeof RunPatchSchema>;
 /** The model an agent's last run used, from the run's own stream, and when. */
 export interface RanInfo { model: string; at: Date }
 
 export interface ClientInfo { version: number; runtime?: string; via: "heartbeat" | "introduce" | "header"; seenAt: Date; host?: HostInfo | null }
 /** The sign-in an agent's runs draw on: ok or waiting, how (claude.ai, a claude.ai token, an api key, none), its end date if it has one, and when this was last said. */
-export interface AuthInfo { ok: boolean; method: string; expiresAt: Date | null; at: Date }
-/** What a connector says about its sign-in in a heartbeat, and what the console's sign-in learns from Claude Code. */
-export interface AuthReport { ok: boolean; method: string; expiresAt?: string | null }
+export interface AuthInfo { ok: boolean; method: string; expiresAt: Date | null; at: Date; plan?: string | null }
+/** What a connector says about its sign-in in a heartbeat, and what the console's sign-in learns from Claude Code. plan is the
+ *  claude.ai subscription the sign-in is on (enterprise, team, max, pro), when Claude Code says. */
+export interface AuthReport { ok: boolean; method: string; expiresAt?: string | null; plan?: string | null }
 /** Where an agent runs, declared by its connector: a laptop or a container, on which machine or box. */
 export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }
 

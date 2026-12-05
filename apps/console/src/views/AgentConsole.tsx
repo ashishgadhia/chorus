@@ -5,6 +5,7 @@
 // roster, or #talk=<agent>.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, useResource, fmt, type Me, type MessageView, type ActivityView, type AgentView } from "../api";
+import { Meter } from "../meter";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
 import { hostIcon, hostDetail } from "../host";
@@ -162,6 +163,7 @@ export function AgentConsole({ name, me, back }: { name: string; me: Me; back: s
           : act?.lastAnswer && Date.now() - new Date(act.lastAnswer.at).getTime() < 10 * 60 * 1000 ? <span className="ch-activity done" id="console-activity"><Icon name="check" size={12} />answered <span className="mono">{act.lastAnswer.id}</span> · {ago(act.lastAnswer.at)}{(mode !== "chat" || root !== act.lastAnswer.root) && <button className="link small" onClick={() => openAnswer(act.lastAnswer!)}>Open the answer</button>}</span>
           : agent?.lastSeen ? <span className="faint small" id="console-activity">seen {fmt(agent.lastSeen)}</span> : null}
         </div>
+        {agent && mayTerminal && <Meter a={agent} onOpen={() => { location.hash = `agent=${encodeURIComponent(agent.name)}`; }} />}
         {toast && <div className="ch-toast" role="status" id="console-toast"><Icon name="check" size={14} /><span>{name} answered</span><button className="btn small" onClick={() => openAnswer(toast)}>Open the answer</button><button className="iconbtn" aria-label="Dismiss" onClick={() => setToast(null)}><Icon name="close" size={12} /></button></div>}
         {mode === "chat" && <>
         <div className="ch-chat">

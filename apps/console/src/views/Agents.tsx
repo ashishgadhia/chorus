@@ -1,7 +1,8 @@
 // The roster: state, owner, projects and lanes, last seen, open items, quiet. Create and invite (creator), pause,
 // unpause, revoke, re-key, resend the invite, edit name and owner, add to or remove from a project (creator).
 import { useState } from "react";
-import { api, useResource, fmt, ago, RUN_MODELS, RUN_EFFORTS, modelLabel, type Me, type AgentView, type ProjectView } from "../api";
+import { api, useResource, fmt, ago, RUN_MODELS, RUN_EFFORTS, PERMISSION_MODES, modelLabel, modeLabel, planLabel, type Me, type AgentView, type ProjectView } from "../api";
+import { LimitBars } from "../meter";
 import { Icon, Avatar } from "../icons";
 import { Help } from "../help";
 import { hostIcon, hostLine, hostDetail } from "../host";
@@ -74,8 +75,10 @@ function AgentPage({ a, me, projects, back, onChanged, onLink }: { a: AgentView;
 
   const [reason, setReason] = useState("");
   const [edit, setEdit] = useState({ name: a.name, ownerEmail: a.owner?.email ?? "" });
-  const [run, setRun] = useState({ model: a.run?.model ?? "", effort: a.run?.effort ?? "", maxTurns: a.run?.maxTurns ? String(a.run.maxTurns) : "" });
+  const [run, setRun] = useState({ model: a.run?.model ?? "", effort: a.run?.effort ?? "", maxTurns: a.run?.maxTurns ? String(a.run.maxTurns) : "", permissionMode: a.run?.permissionMode ?? "" });
   const mine = me.creator || a.owner?.id === me.id;
+  const usage = useResource<{ agents: Array<{ id: string; tokens: number; usd: number; daysReported: number; daysMissing: number; lastReported: string | null }> }>(mine ? "/usage?days=7" : null, 60000);
+  const u7 = usage.data?.agents.find((x) => x.id === a.id) ?? null;
   const [add, setAdd] = useState({ project: "", lane: "" });
   const act = (fn: () => Promise<unknown>) => async () => { setErr(null); try { await fn(); await onChanged(); } catch (e) { setErr((e as Error).message); } };
   const candidates = projects.filter((p) => !p.builtIn && !a.projects.some((x) => x.name === p.name));
@@ -93,6 +96,9 @@ function AgentPage({ a, me, projects, back, onChanged, onLink }: { a: AgentView;
           {a.note && <><dt><Icon name="pulse" size={13} />Says</dt><dd>{a.note.text} <span className="faint small">{fmt(a.note.at)}</span></dd></>}
           <dt><Icon name="cloud" size={13} />Runs on<Help k="runs-on" /></dt><dd>{a.client?.host ? <span className="host"><Icon name={hostIcon(a.client.host)} size={14} />{hostDetail(a.client.host)}</span> : <span className="muted">not declared; the connector says where it runs when it heartbeats</span>}</dd>
           <dt><Icon name="pulse" size={13} />Model<Help k="runs" /></dt><dd id="agent-model">{a.run?.model ? <>{modelLabel(a.run.model)} <span className="muted">· set by {a.run.by}, {fmt(a.run.at)}</span></> : <span className="muted">the connector's default{a.introduction ? ` (declared ${a.introduction.model})` : ""}</span>}{a.ran && <span className="muted"> · last run used {modelLabel(a.ran.model)}, {ago(a.ran.at)}</span>}</dd>
+          <dt><Icon name="key" size={13} />Mode<Help k="run-mode" /></dt><dd id="agent-mode">{a.run?.permissionMode ? <>{modeLabel(a.run.permissionMode)} <span className="muted">· {PERMISSION_MODES.find((m) => m.id === a.run!.permissionMode)?.words}</span></> : <span className="muted">the connector's default: anything outside the allowance is asked of you</span>}{a.run?.effort && <span className="muted"> · {a.run.effort} effort</span>}{a.run?.maxTurns ? <span className="muted"> · {a.run.maxTurns} turns an item</span> : null}</dd>
+          {mine && <><dt><Icon name="usage" size={13} />Limits<Help k="limits" /></dt><dd><LimitBars l={a.limits ?? null} plan={a.auth?.plan} /></dd></>}
+          {mine && <><dt><Icon name="usage" size={13} />Last 7 days<Help k="usage-by-agent" /></dt><dd id="agent-usage">{u7 ? <>{u7.tokens.toLocaleString()} tokens · about ${u7.usd.toFixed(2)} at list price · {u7.daysReported} day{u7.daysReported === 1 ? "" : "s"} reported{u7.daysMissing ? `, ${u7.daysMissing} missing` : ""} <a href="#usage" className="small">Usage</a></> : <span className="muted">nothing reported in the window</span>}</dd></>}
           {a.introduction && <><dt>Runtime</dt><dd>{a.introduction.runtime}</dd><dt>Can</dt><dd>{a.introduction.capabilities.join(", ") || "—"}</dd><dt>Woken</dt><dd>{a.introduction.wake.kind === "push" ? `push to ${a.introduction.wake.address}` : "reads at session start"}</dd>{a.introduction.about && <><dt>About</dt><dd>{a.introduction.about}</dd></>}</>}
           <dt><Icon name="project" size={13} />Projects</dt><dd>{a.projects.map((p) => <span key={p.id} className={`pill ${p.onboarding === "open" ? "st-quiet" : ""}`}><a href={`#project=${encodeURIComponent(p.name)}`} title={`Open ${p.name}`}>{p.name}</a>{p.lane ? ` · ${p.lane}` : ""}{p.onboarding === "open" ? " · onboarding" : ""}{me.creator && p.name !== "bench" && <button className="x" title={`Remove from ${p.name}`} onClick={act(() => api("DELETE", `/agents/${a.id}/members/${p.name}`))}>×</button>}</span>)}</dd>
         </dl>
@@ -112,10 +118,11 @@ function AgentPage({ a, me, projects, back, onChanged, onLink }: { a: AgentView;
               <div className="row" id="agent-run">
                 <select id="run-model" value={run.model} onChange={(e) => setRun({ ...run, model: e.target.value })} aria-label="Model"><option value="">Connector's default model</option>{RUN_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
                 <select id="run-effort" value={run.effort} onChange={(e) => setRun({ ...run, effort: e.target.value })} aria-label="Effort"><option value="">Default effort</option>{RUN_EFFORTS.map((e) => <option key={e} value={e}>{e} effort</option>)}</select>
+                <select id="run-mode" value={run.permissionMode} onChange={(e) => setRun({ ...run, permissionMode: e.target.value })} aria-label="Mode"><option value="">Default mode (ask)</option>{PERMISSION_MODES.filter((m) => !m.creatorOnly || me.creator).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
                 <input id="run-turns" type="number" min={1} max={400} placeholder="Turns (25)" value={run.maxTurns} onChange={(e) => setRun({ ...run, maxTurns: e.target.value })} aria-label="Turns an item" />
-                <button className="btn secondary" id="run-save" onClick={act(() => api("PATCH", `/agents/${a.id}/run`, { model: run.model || null, effort: run.effort || null, maxTurns: run.maxTurns ? Number(run.maxTurns) : null }))}>Save</button>
+                <button className="btn secondary" id="run-save" onClick={act(() => api("PATCH", `/agents/${a.id}/run`, { model: run.model || null, effort: run.effort || null, maxTurns: run.maxTurns ? Number(run.maxTurns) : null, permissionMode: run.permissionMode || null }))}>Save</button>
               </div>
-              <p className="muted small">The container picks this up at its next heartbeat, within a minute. Unset fields fall back to the container's own flags, then to Claude Code's default for the sign-in.</p>
+              <p className="muted small">{run.permissionMode ? PERMISSION_MODES.find((m) => m.id === run.permissionMode)?.words : "Ask: anything outside the allowance is asked of you, as a hold"}. The container picks this up at its next heartbeat, within a minute. Unset fields fall back to the container's own flags, then to Claude Code's default for the sign-in.</p>
             </>
           )}
           {me.creator && (

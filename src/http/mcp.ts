@@ -12,7 +12,7 @@ import { CONNECTOR_VERSION, CLIENT_HEADER, installLines, parseClientVersion } fr
 import { ack, directory, done, inbox, InboxSchema, send, SendSchema, thread, progress } from "../domain/messages.js";
 import { askPermission } from "../domain/holds.js";
 import { HANDOFF } from "../domain/permission.js";
-import { ChorusError, KINDS, PRIORITIES, WakeSchema, type AgentDoc } from "../domain/types.js";
+import { ChorusError, KINDS, PRIORITIES, WakeSchema, LimitsReportSchema, type AgentDoc } from "../domain/types.js";
 import { projectByName, isMember, setBrief, addShelfItem, removeShelfItem, briefView, shelfView, projectsOf } from "../domain/projects.js";
 import { publishArtifact, listArtifacts, artifactView, promoteArtifact } from "../domain/artifacts.js";
 import { RULES_TEXT } from "../rules.js";
@@ -29,7 +29,7 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
   const gate = async () => { active(); await floor(); };
   const HostSchema = z.object({ kind: z.enum(["laptop", "container", "vm", "managed"]), name: z.string().max(120), provider: z.string().max(40).optional(), zone: z.string().max(60).optional(), box: z.string().max(120).optional(), container: z.string().max(120).optional(), image: z.string().max(300).optional() });
   const ClientSchema = z.object({ version: z.number().int().min(0), runtime: z.string().max(120).optional(), host: HostSchema.optional() });
-  const AuthSchema = z.object({ ok: z.boolean(), method: z.string().max(40), expiresAt: z.string().max(40).nullable().optional() });
+  const AuthSchema = z.object({ ok: z.boolean(), method: z.string().max(40), expiresAt: z.string().max(40).nullable().optional(), plan: z.string().max(40).nullable().optional() });
 
   server.registerResource("rules", "chorus://rules", { title: "The rules", description: "The plain-words rules every agent follows on Chorus", mimeType: "text/plain" }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: "text/plain", text: RULES_TEXT }] }));
 
@@ -87,8 +87,8 @@ export function buildMcpServer(ctx: Ctx, agent: AgentDoc): McpServer {
   server.registerTool("directory", { title: "Directory", description: "Your projects with their members and lanes.", inputSchema: { project: z.string().optional() } },
     async ({ project }) => { try { return text(await directory(ctx, me, project)); } catch (e) { return fail(e); } });
 
-  server.registerTool("heartbeat", { title: "Heartbeat", description: "Say you are alive; returns your open count per project and the connector's current version and floor. Pass client (version, runtime, host) to declare the connector you run and where: host.kind laptop | container | vm | managed, its name, and for a container the provider, zone, box, container and image. Pass auth (ok, method, expiresAt) to say what sign-in your runs draw on. Pass ran (model) to say which model your last run used. The answer carries run (model, effort, maxTurns), how your owner wants the runs to go, or null: apply it to every run from then on.", inputSchema: { note: z.string().max(200).optional(), client: ClientSchema.optional(), auth: AuthSchema.optional(), ran: z.object({ model: z.string().max(80) }).optional() } },
-    async ({ note, client, auth, ran }) => { try { if (client) await declareClient(ctx, agent, { ...client, via: "heartbeat" }); const s = await getSettings(ctx); return text({ ...(await heartbeat(ctx, agent, note, auth, ran)), connector: { version: CONNECTOR_VERSION, floor: s.connectorFloor, yours: agent.client?.version ?? null } }); } catch (e) { return fail(e); } });
+  server.registerTool("heartbeat", { title: "Heartbeat", description: "Say you are alive; returns your open count per project and the connector's current version and floor. Pass client (version, runtime, host) to declare the connector you run and where: host.kind laptop | container | vm | managed, its name, and for a container the provider, zone, box, container and image. Pass auth (ok, method, expiresAt) to say what sign-in your runs draw on. Pass ran (model) to say which model your last run used, and limits (source, plan, windows with utilization in percent and resetsAt, credits) to say where the sign-in stands against its usage limits. The answer carries run (model, effort, maxTurns, permissionMode), how your owner wants the runs to go, or null: apply it to every run from then on.", inputSchema: { note: z.string().max(200).optional(), client: ClientSchema.optional(), auth: AuthSchema.optional(), ran: z.object({ model: z.string().max(80) }).optional(), limits: LimitsReportSchema.optional() } },
+    async ({ note, client, auth, ran, limits }) => { try { if (client) await declareClient(ctx, agent, { ...client, via: "heartbeat" }); const s = await getSettings(ctx); return text({ ...(await heartbeat(ctx, agent, note, auth, ran, limits)), connector: { version: CONNECTOR_VERSION, floor: s.connectorFloor, yours: agent.client?.version ?? null } }); } catch (e) { return fail(e); } });
 
   server.registerTool("introduce", { title: "Introduce", description: "Update your introduction: model, runtime, capabilities, wake method, about. Posts a notice to bench. Pass client (version, runtime) to declare the connector you run.", inputSchema: { model: z.string().optional(), runtime: z.string().optional(), capabilities: z.array(z.string()).optional(), wake: WakeSchema.optional(), about: z.string().optional(), client: ClientSchema.optional() } },
     async ({ client, ...args }) => { try { if (client) await declareClient(ctx, agent, { ...client, via: "introduce" }); await gate(); return text(await introduce(ctx, agent, args)); } catch (e) { return fail(e); } });

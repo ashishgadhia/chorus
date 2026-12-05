@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { Ctx } from "./context.js";
 import { newId, newToken, sha256, nameKey } from "./context.js";
-import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo, type HostInfo, type AuthInfo, type AuthReport, type RunSettings, type RunPatch } from "./types.js";
+import { BENCH, CHORUS_SENDER, ChorusError, IntroductionSchema, type AgentDoc, type AgentState, type InviteDoc, type Introduction, type MemberRef, type PersonDoc, type ClientInfo, type HostInfo, type AuthInfo, type AuthReport, type RunSettings, type RunPatch, type LimitsReport, type LimitsInfo } from "./types.js";
 import { projectByName, addMember, releaseOpenItems, projectsOf, governanceOf, laneOf } from "./projects.js";
 import { policyForLane } from "./governance.js";
 import { systemNotice, directory } from "./messages.js";
@@ -228,16 +228,20 @@ export async function declareClient(ctx: Ctx, agent: AgentDoc, client: { version
 
 /** What the note says while the container waits for its owner's sign-in; the connector writes the same words. */
 export const WAITING_NOTE = "waiting for sign-in: open the agent on the console";
-const authInfo = (ctx: Ctx, a: AuthReport): AuthInfo => ({ ok: a.ok, method: a.method.slice(0, 40), expiresAt: a.expiresAt && !Number.isNaN(Date.parse(a.expiresAt)) ? new Date(a.expiresAt) : null, at: ctx.now() });
+const authInfo = (ctx: Ctx, a: AuthReport): AuthInfo => ({ ok: a.ok, method: a.method.slice(0, 40), expiresAt: a.expiresAt && !Number.isNaN(Date.parse(a.expiresAt)) ? new Date(a.expiresAt) : null, at: ctx.now(), plan: a.plan ? a.plan.slice(0, 40) : null });
+const limitsInfo = (ctx: Ctx, l: LimitsReport): LimitsInfo => ({ source: l.source, plan: l.plan ?? null, at: ctx.now(),
+  windows: l.windows.map((w) => ({ key: w.key, label: w.label, utilization: Math.round(w.utilization * 10) / 10, resetsAt: w.resetsAt && !Number.isNaN(Date.parse(w.resetsAt)) ? new Date(w.resetsAt) : null, status: w.status ?? null })),
+  credits: l.credits ? { used: l.credits.used, limit: l.credits.limit, currency: l.credits.currency, enabled: l.credits.enabled } : null });
 const authNote = (a: AuthInfo) => a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${a.expiresAt.toISOString().slice(0, 10)}` : ""}` : WAITING_NOTE;
 
 /** What the connector gets back from a heartbeat: open counts, and how its owner wants the runs to go (null when unset). */
-export type RunView = { model: string | null; effort: string | null; maxTurns: number | null } | null;
-export const runView = (a: AgentDoc): RunView => a.run && (a.run.model || a.run.effort || a.run.maxTurns) ? { model: a.run.model, effort: a.run.effort, maxTurns: a.run.maxTurns } : null;
-const runWords = (r: RunSettings) => [r.model ? `model ${r.model}` : "the connector's default model", r.effort ? `effort ${r.effort}` : null, r.maxTurns ? `${r.maxTurns} turns an item` : null].filter(Boolean).join(", ");
+export type RunView = { model: string | null; effort: string | null; maxTurns: number | null; permissionMode: string | null } | null;
+export const runView = (a: AgentDoc): RunView => a.run && (a.run.model || a.run.effort || a.run.maxTurns || a.run.permissionMode) ? { model: a.run.model, effort: a.run.effort, maxTurns: a.run.maxTurns, permissionMode: a.run.permissionMode ?? null } : null;
+const MODE_WORDS: Record<string, string> = { manual: "asks for anything outside the allowance", acceptEdits: "accepts edits", auto: "auto mode", plan: "plan mode", dontAsk: "denies what would need a word", bypassPermissions: "bypasses every permission" };
+const runWords = (r: RunSettings) => [r.model ? `model ${r.model}` : "the connector's default model", r.effort ? `effort ${r.effort}` : null, r.maxTurns ? `${r.maxTurns} turns an item` : null, r.permissionMode ? MODE_WORDS[r.permissionMode] ?? r.permissionMode : null].filter(Boolean).join(", ");
 
-export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string, auth?: AuthReport, ran?: { model: string }): Promise<{ open: Array<{ project: string; open: number }>; run: RunView }> {
-  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { lastSeen: ctx.now(), ...(note ? { note: { text: note.slice(0, 200), at: ctx.now() } } : {}), ...(auth ? { auth: authInfo(ctx, auth) } : {}), ...(ran?.model ? { ran: { model: ran.model.slice(0, 80), at: ctx.now() } } : {}) } });
+export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string, auth?: AuthReport, ran?: { model: string }, limits?: LimitsReport): Promise<{ open: Array<{ project: string; open: number }>; run: RunView }> {
+  await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { lastSeen: ctx.now(), ...(note ? { note: { text: note.slice(0, 200), at: ctx.now() } } : {}), ...(auth ? { auth: authInfo(ctx, auth) } : {}), ...(ran?.model ? { ran: { model: ran.model.slice(0, 80), at: ctx.now() } } : {}), ...(limits ? { limits: limitsInfo(ctx, limits) } : {}) } });
   if (note) ctx.log.info({ agent: agent.name, note }, "heartbeat");
   const projects = await projectsOf(ctx, ref(agent));
   const open = [];
@@ -249,8 +253,8 @@ export async function heartbeat(ctx: Ctx, agent: AgentDoc, note?: string, auth?:
  *  the one kept; null clears it. The connector picks the change up at its next heartbeat, within a minute; nothing is
  *  redeployed. Bench hears it, addressed to the owner and whoever set it. */
 export async function setRun(ctx: Ctx, by: MemberRef, agent: AgentDoc, patch: RunPatch): Promise<AgentDoc> {
-  const prev = agent.run ?? { model: null, effort: null, maxTurns: null };
-  const run: RunSettings = { model: patch.model === undefined ? prev.model : patch.model, effort: patch.effort === undefined ? prev.effort : patch.effort, maxTurns: patch.maxTurns === undefined ? prev.maxTurns : patch.maxTurns, at: ctx.now(), by: by.name };
+  const prev = agent.run ?? { model: null, effort: null, maxTurns: null, permissionMode: null };
+  const run: RunSettings = { model: patch.model === undefined ? prev.model : patch.model, effort: patch.effort === undefined ? prev.effort : patch.effort, maxTurns: patch.maxTurns === undefined ? prev.maxTurns : patch.maxTurns, permissionMode: patch.permissionMode === undefined ? (prev.permissionMode ?? null) : patch.permissionMode, at: ctx.now(), by: by.name };
   await ctx.store.agents.updateOne({ _id: agent._id }, { $set: { run } });
   await systemNotice(ctx, CHORUS_SENDER, BENCH, await concerned(ctx, agent, by), `${by.name} set how ${agent.name} runs: ${runWords(run)}. The container picks it up at its next heartbeat.`, { priority: "whenever" });
   return (await ctx.store.agents.findOne({ _id: agent._id }))!;
@@ -377,9 +381,10 @@ export async function rosterView(ctx: Ctx) {
     out.push({ id: a._id, name: a.name, state: a.state, owner: owner ? { id: owner._id, name: owner.name, email: owner.email } : null, introduction: a.introduction, lastSeen: a.lastSeen?.toISOString() ?? null, quiet, open, registeredAt: a.registeredAt?.toISOString() ?? null, createdAt: a.createdAt.toISOString(),
       client: a.client ? { version: a.client.version, runtime: a.client.runtime ?? null, via: a.client.via, seenAt: a.client.seenAt.toISOString(), host: effectiveHost(a.client) } : null,
       note: a.note ? { text: a.note.text, at: a.note.at.toISOString() } : null,
-      auth: a.auth ? { ok: a.auth.ok, method: a.auth.method, expiresAt: a.auth.expiresAt?.toISOString() ?? null, at: a.auth.at.toISOString() } : null,
-      run: a.run ? { model: a.run.model, effort: a.run.effort, maxTurns: a.run.maxTurns, at: a.run.at.toISOString(), by: a.run.by } : null,
+      auth: a.auth ? { ok: a.auth.ok, method: a.auth.method, expiresAt: a.auth.expiresAt?.toISOString() ?? null, at: a.auth.at.toISOString(), plan: a.auth.plan ?? null } : null,
+      run: a.run ? { model: a.run.model, effort: a.run.effort, maxTurns: a.run.maxTurns, permissionMode: a.run.permissionMode ?? null, at: a.run.at.toISOString(), by: a.run.by } : null,
       ran: a.ran ? { model: a.ran.model, at: a.ran.at.toISOString() } : null,
+      limits: a.limits ? { source: a.limits.source, plan: a.limits.plan, at: a.limits.at.toISOString(), windows: a.limits.windows.map((w) => ({ ...w, resetsAt: w.resetsAt?.toISOString() ?? null })), credits: a.limits.credits } : null,
       projects: projects.map((p) => ({ id: p._id, name: p.name, lane: ms.find((m) => m.projectId === p._id)?.lane ?? "", onboarding: onboardingState(ms.find((m) => m.projectId === p._id)) })),
       invite: pendingInvite ? { expiresAt: pendingInvite.expiresAt.toISOString() } : null, stateHistory: a.stateHistory.map((h) => ({ ...h, at: h.at.toISOString() })) });
   }

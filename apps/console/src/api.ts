@@ -48,12 +48,26 @@ export interface AgentView {
   lastSeen: string | null; quiet: boolean; open: number; registeredAt: string | null; createdAt: string; projects: Array<{ id: string; name: string; lane: string; onboarding?: "done" | "open" | null }>; invite: { expiresAt: string } | null; stateHistory: Array<{ state: string; at: string; by: string; note?: string }>;
   client?: { version: number; runtime: string | null; via: string; seenAt: string; host?: HostInfo | null } | null;
   note?: { text: string; at: string } | null;   // the connector's last word on its own state (waiting for sign-in, signed in until, …)
-  auth?: { ok: boolean; method: string; expiresAt: string | null; at: string } | null;   // the sign-in its runs draw on: ok or waiting, how (claude.ai | claude.ai token | api key | none | held), its end date
+  auth?: { ok: boolean; method: string; expiresAt: string | null; at: string; plan?: string | null } | null;   // the sign-in its runs draw on: ok or waiting, how (claude.ai | claude.ai token | api key | none | held), its end date, the plan
   terminal?: boolean;                            // its container's daemon is connected
   daemon?: { tmux: boolean; signin: boolean; desk: boolean; browser: boolean } | null;   // what that daemon offers: the terminal, the sign-in, the desk, the browser
-  run?: { model: string | null; effort: string | null; maxTurns: number | null; at: string; by: string } | null;   // how the owner wants its runs to go; the connector reads it at every heartbeat
+  run?: { model: string | null; effort: string | null; maxTurns: number | null; permissionMode?: string | null; at: string; by: string } | null;   // how the owner wants its runs to go; the connector reads it at every heartbeat
   ran?: { model: string; at: string } | null;   // the model its last run used, as the run reported it
+  limits?: LimitsView | null;                   // where its sign-in stands against its usage limits, as the connector last reported
 }
+/** The sign-in's usage limits: windows with utilization in percent and a reset time, and the usage credits when the plan has them. */
+export interface LimitsView { source: "endpoint" | "run"; plan: string | null; at: string; windows: Array<{ key: string; label: string; utilization: number; resetsAt: string | null; status: string | null }>; credits: { used: number; limit: number | null; currency: string; enabled: boolean } | null }
+/** Claude Code's permission modes, as the owner picks them for an agent's runs. */
+export const PERMISSION_MODES: Array<{ id: string; label: string; words: string; creatorOnly?: boolean }> = [
+  { id: "manual", label: "Ask", words: "anything outside the allowance is asked of you, as a hold" },
+  { id: "acceptEdits", label: "Accept edits", words: "file edits go without asking; other tools are asked" },
+  { id: "auto", label: "Auto", words: "Claude Code's classifier judges each action and asks you only when it must" },
+  { id: "plan", label: "Plan", words: "read-only: it plans and reads, it changes nothing" },
+  { id: "dontAsk", label: "Don't ask", words: "anything that would need your word is denied" },
+  { id: "bypassPermissions", label: "Bypass", words: "nothing is asked; the creator only", creatorOnly: true },
+];
+export const modeLabel = (id: string | null | undefined) => !id ? "" : (PERMISSION_MODES.find((m) => m.id === id)?.label ?? id);
+export const planLabel = (plan: string | null | undefined) => !plan ? "" : plan === "enterprise" ? "Enterprise" : plan === "team" ? "Team" : plan === "max" ? "Max" : plan === "pro" ? "Pro" : plan;
 /** The models an owner can pick for an agent's runs; the id is what Claude Code's --model takes. */
 export const RUN_MODELS = [
   { id: "claude-fable-5-2", label: "Fable 5.2" }, { id: "claude-fable-5-1", label: "Fable 5.1" }, { id: "claude-opus-5-5", label: "Opus 5.5" },

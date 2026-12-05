@@ -294,7 +294,8 @@ await page.goto(`${BASE}/console#agent=Trace`, { waitUntil: "networkidle0" }); a
 console.log("agent page:", await page.evaluate(() => `${document.readyState} h2=${document.querySelector(".ch-page h2, h2")?.textContent?.trim().slice(0, 30)} run=${!!document.querySelector("#run-model")}`));
 await page.evaluate(() => { const s = document.querySelector("#run-model"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "claude-fable-5-1"); s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(300);
 await page.evaluate(() => { const s = document.querySelector("#run-effort"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "high"); s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(300);
-console.log("picked:", await page.evaluate(() => `${document.querySelector("#run-model")?.value} ${document.querySelector("#run-effort")?.value}`));
+await page.evaluate(() => { const s = document.querySelector("#run-mode"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "acceptEdits"); s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(300);
+console.log("picked:", await page.evaluate(() => `${document.querySelector("#run-model")?.value} ${document.querySelector("#run-effort")?.value} ${document.querySelector("#run-mode")?.value}`));
 await page.evaluate(() => { const i = document.querySelector("#run-turns"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "40"); i.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(300);
 await page.evaluate(() => document.querySelector("#run-save").click()); await settle(1500);   // (a puppeteer click or select on this page hangs its protocol call after the first state change; the page itself is fine)
 console.log("runs:", await page.evaluate(() => document.querySelector("#agent-model")?.textContent?.trim()));
@@ -303,13 +304,22 @@ console.log("runs:", await page.evaluate(() => document.querySelector("#agent-mo
   const { StreamableHTTPClientTransport: T4 } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const tc4 = new C4({ name: "walk-trace-4", version: "0" });
   await tc4.connect(new T4(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${traceTok}` } } }));
-  const hb = await tc4.callTool({ name: "heartbeat", arguments: { ran: { model: "claude-fable-5-1" } } });
+  const hb = await tc4.callTool({ name: "heartbeat", arguments: { ran: { model: "claude-fable-5-1" }, auth: { ok: true, method: "claude.ai", expiresAt: new Date(Date.now() + 5 * 86400000).toISOString(), plan: "enterprise" }, limits: { source: "endpoint", plan: "enterprise", windows: [
+    { key: "five_hour", label: "5-hour", utilization: 0, resetsAt: new Date(Date.now() + 3 * 3600000).toISOString(), status: "allowed" },
+    { key: "seven_day", label: "Weekly · all models", utilization: 52, resetsAt: new Date(Date.now() + 2 * 86400000).toISOString(), status: "allowed" },
+    { key: "model:fable", label: "Weekly · Fable", utilization: 100, resetsAt: new Date(Date.now() + 2 * 86400000).toISOString(), status: "rejected" },
+  ], credits: { used: 2836.89, limit: 10000, currency: "USD", enabled: true } } } });
   console.log("heartbeat run:", JSON.stringify(JSON.parse(hb.content[0].text).run));
   await tc4.close();
 }
 await page.goto(`${BASE}/console#agents`, { waitUntil: "networkidle0" }); await page.goto(`${BASE}/console#agent=Trace`, { waitUntil: "networkidle0" }); await settle(800);
-console.log("runs after heartbeat:", await page.evaluate(() => document.querySelector("#agent-model")?.textContent?.trim()));
+console.log("runs after heartbeat:", await page.evaluate(() => document.querySelector("#agent-model")?.textContent?.trim()), "| mode:", await page.evaluate(() => document.querySelector("#agent-mode")?.textContent?.trim().slice(0, 60)));
+console.log("limits:", await page.evaluate(() => [...document.querySelectorAll("#agent-limits .row")].map((r) => r.textContent.trim().replace(/\s+/g, " ")).join(" | ")));
 await page.screenshot({ path: `${OUT}/${P}console-agent-runs.png` });
+// the meter under the console's tabs: the run line and the windows, the credits
+await page.goto(`${BASE}/console#talk=Trace`, { waitUntil: "networkidle0" }); await settle(1000);
+console.log("meter:", await page.evaluate(() => document.querySelector("#console-meter")?.textContent?.trim().replace(/\s+/g, " ")));
+await page.screenshot({ path: `${OUT}/${P}console-meter.png` });
 await page.goto(`${BASE}/console#projects`, { waitUntil: "networkidle0" }); await settle();
 await page.evaluate(() => { [...document.querySelectorAll(".ch-head .btn")].find((b) => b.textContent.includes("New project"))?.click(); }); await settle(400);
 console.log("new project drawer:", await page.evaluate(() => document.querySelector(".ch-drawer h2")?.textContent?.trim()));

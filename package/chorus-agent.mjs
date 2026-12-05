@@ -195,14 +195,52 @@ const stepOf = (name, input) => { const i = input && typeof input === "object" ?
 // over Claude Code's default for the sign-in; and the model the last run used, told back in the next heartbeat
 let runCfg = null, lastRan = null;
 const turnLimit = (run = runCfg) => Number(run?.maxTurns || flags["max-turns"] || 25);
-const runWords = (run) => run ? [run.model ? `model ${run.model}` : "the default model", run.effort ? `effort ${run.effort}` : null, run.maxTurns ? `${run.maxTurns} turns` : null].filter(Boolean).join(", ") : "the defaults";
+const runWords = (run) => run ? [run.model ? `model ${run.model}` : "the default model", run.effort ? `effort ${run.effort}` : null, run.maxTurns ? `${run.maxTurns} turns` : null, run.permissionMode ? `${run.permissionMode} mode` : null].filter(Boolean).join(", ") : "the defaults";
+// where the sign-in stands against its usage limits: the claude.ai usage endpoint (the one Claude Code's /usage reads, the full
+// picture: every window and the usage credits) every five minutes while signed in to claude.ai, and the rate-limit lines a run
+// streams (the window the API spoke of) as they come; the freshest goes in the heartbeat
+const USAGE_URL = process.env.CHORUS_USAGE_URL || "https://api.anthropic.com/api/oauth/usage";
+const WINDOW_LABELS = { five_hour: "5-hour", seven_day: "Weekly · all models", seven_day_opus: "Weekly · Opus", seven_day_sonnet: "Weekly · Sonnet", seven_day_oauth_apps: "Weekly · apps" };
+const num = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
+const whenIso = (v) => { if (v == null) return null; const d = typeof v === "number" ? new Date(v * 1000) : new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
+/** The endpoint's answer as a limits report: the named windows, the per-model weekly windows, the usage credits (minor units to major). Pure. */
+export function limitsFromUsage(j, plan = null) {
+  if (!j || typeof j !== "object" || Array.isArray(j)) return null;
+  const windows = [];
+  for (const [key, label] of Object.entries(WINDOW_LABELS)) { const w = j[key]; const u = num(w?.utilization); if (u === null) continue; windows.push({ key, label, utilization: u, resetsAt: whenIso(w.resets_at), status: typeof w.status === "string" ? w.status : null }); }
+  for (const m of Array.isArray(j.model_scoped) ? j.model_scoped : []) { const u = num(m?.utilization); if (u === null) continue; const name = String(m.display_name || "model"); windows.push({ key: `model:${name.toLowerCase()}`, label: `Weekly · ${name}`, utilization: u, resetsAt: whenIso(m.resets_at), status: null }); }
+  const x = j.extra_usage && typeof j.extra_usage === "object" ? j.extra_usage : null;
+  const credits = x && (num(x.used_credits) !== null || num(x.monthly_limit) !== null) ? { used: (num(x.used_credits) ?? 0) / 100, limit: num(x.monthly_limit) === null ? null : x.monthly_limit / 100, currency: String(x.currency || "USD").toUpperCase(), enabled: x.is_enabled !== false } : null;
+  if (!windows.length && !credits) return null;
+  return { source: "endpoint", plan: plan || null, windows, credits, at: new Date().toISOString() };
+}
+/** A run's rate_limit_event as a limits report: the unified windows when the line carries them (utilization a fraction), else the one window it names. Pure. */
+export function limitsFromEvent(info, plan = null) {
+  if (!info || typeof info !== "object") return null;
+  const pct = (u) => u <= 1 ? Math.round(u * 1000) / 10 : u;
+  const windows = []; const uw = info.unifiedWindows || info.unified_windows;
+  if (uw && typeof uw === "object") for (const [key, w] of Object.entries(uw)) { const u = num(w?.utilization); if (u === null) continue; windows.push({ key, label: WINDOW_LABELS[key] || key, utilization: pct(u), resetsAt: whenIso(w.resetsAt ?? w.resets_at), status: typeof w.status === "string" ? w.status : null }); }
+  if (!windows.length && num(info.utilization) !== null && info.rateLimitType) windows.push({ key: info.rateLimitType, label: WINDOW_LABELS[info.rateLimitType] || info.rateLimitType, utilization: pct(info.utilization), resetsAt: whenIso(info.resetsAt), status: typeof info.status === "string" ? info.status : null });
+  if (!windows.length) return null;
+  return { source: "run", plan: plan || null, windows, credits: null, at: new Date().toISOString() };
+}
+let lastLimits = null;   // from the latest rate_limit_event of a run
+/** The sign-in's limits from the usage endpoint, with the container's own claude.ai token; null when there is no token or the endpoint will not say. */
+async function fetchLimits(plan) {
+  let token = null;
+  try { token = JSON.parse(fs.readFileSync(CREDENTIALS, "utf8"))?.claudeAiOauth?.accessToken || null; } catch { return null; }
+  if (!token) return null;
+  const r = await fetch(USAGE_URL, { headers: { authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20", accept: "application/json", "user-agent": `chorus-agent/${VERSION}` }, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) return null;
+  return limitsFromUsage(await r.json().catch(() => null), plan);
+}
 /** The claude command line for one item: pure, so a test can hold it against the settings it came from. */
 export function claudeArgs({ prompt, system, session, allowed, run = runCfg, fl = flags }) {
   const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--max-turns", String(Number(run?.maxTurns || fl["max-turns"] || 25)), "--append-system-prompt", system];
   if (session) args.push("--resume", session);
   if (fl.allowed || allowed?.length) args.push("--allowedTools", ...list(fl.allowed || ""), ...(allowed || []));   // the standing allowance, plus exactly what the owner allowed for this run
   if (fl.holds !== "false") args.push("--permission-prompt-tool", "mcp__chorus__ask");   // anything else is asked of the owner through Chorus
-  if (fl["permission-mode"]) args.push("--permission-mode", fl["permission-mode"]);
+  const mode = run?.permissionMode || fl["permission-mode"]; if (mode) args.push("--permission-mode", mode);
   const model = run?.model || fl.model; if (model) args.push("--model", model);
   if (run?.effort) args.push("--effort", run.effort);
   return args;
@@ -222,6 +260,8 @@ const runners = {
         if (ev.type === "message_start") partial = "";
         else if (ev.type === "content_block_start" && ev.content_block?.type === "tool_use") { step = String(ev.content_block.name).replace(/^mcp__chorus__/, "chorus "); onProgress?.({ text: said(), step }); }
         else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") { partial += ev.delta.text; onProgress?.({ text: said(), step }); }
+      } else if (j.type === "rate_limit_event") {
+        const l = limitsFromEvent(j.rate_limit_info ?? j.rateLimitInfo ?? null); if (l) lastLimits = l;
       } else if (j.type === "assistant") {
         if (typeof j.message?.model === "string" && !j.message.model.startsWith("<")) lastRan = j.message.model;
         const blocks = j.message?.content || [];
@@ -428,11 +468,11 @@ function authStatus() {
   try { text = execFileSync("claude", ["auth", "status", "--json"], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "ignore"] }); }
   catch (e) { text = e && e.stdout ? String(e.stdout) : null; }
   if (!text) return { ok: true, method: "unknown", expiresAt: null };   // no status command on this Claude Code: let the run tell
-  try { const j = JSON.parse(text); return { ok: !!j.loggedIn, method: j.authMethod || "unknown", expiresAt: j.loginExpiresAt || null }; }
+  try { const j = JSON.parse(text); return { ok: !!j.loggedIn, method: j.authMethod || "unknown", expiresAt: j.loginExpiresAt || null, plan: j.subscriptionType || null }; }
   catch { return { ok: true, method: "unknown", expiresAt: null }; }
 }
 const authNote = (a) => a.why ? a.why : a.ok ? `signed in (${a.method})${a.expiresAt ? `, expires ${String(a.expiresAt).slice(0, 10)}` : ""}` : "waiting for sign-in: open the agent on the console";
-const authReport = (a) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt || null });   // what the heartbeat carries, so the console knows whether to offer the sign-in
+const authReport = (a) => ({ ok: a.ok, method: a.method, expiresAt: a.expiresAt || null, ...(a.plan ? { plan: a.plan } : {}) });   // what the heartbeat carries, so the console knows whether to offer the sign-in
 // a sign-in or a sign-out, from the console's card or the terminal, changes Claude Code's credentials file: watch it, so the
 // change is noticed within a pass without asking Claude Code every time
 const CREDENTIALS = path.join(os.homedir(), ".claude", ".credentials.json");
@@ -442,6 +482,7 @@ if (command === "serve") {
   const every = Math.max(5, Number(flags.every || 20)) * 1000, once = flags.once === "true";
   const state = readJson(SERVED, { handled: {}, sessions: {} });
   let lastHeartbeat = 0, usageDay = null, served = 0, auth = authStatus(), authAt = Date.now(), noted = null, credentials = credentialsMark();
+  let endpointLimits = null, limitsAt = 0;   // the usage endpoint's answer, every five minutes while signed in to claude.ai
   console.error(`${as}: serving with ${runner} every ${every / 1000}s from ${BASE} (${authNote(auth)})`);
   while (true) {
     try {
@@ -450,8 +491,10 @@ if (command === "serve") {
       const mark = credentialsMark(), since = Date.now() - authAt;
       if (mark !== credentials || since > 10 * 60000 || (!auth.ok && since > 60000)) { auth = authStatus(); authAt = Date.now(); credentials = mark; }
       const note = authNote(auth);
+      if (auth.ok && auth.method === "claude.ai" && Date.now() - limitsAt > 5 * 60000) { limitsAt = Date.now(); endpointLimits = await fetchLimits(auth.plan).catch(() => null); }
+      const limits = endpointLimits && Date.now() - Date.parse(endpointLimits.at) < 15 * 60000 ? endpointLimits : lastLimits;
       if (note !== noted || Date.now() - lastHeartbeat > 60000) {   // every minute: the heartbeat also brings back how the owner wants the runs to go
-        const hb = await call("heartbeat", { client: clientInfo, note, auth: authReport(auth), ...(lastRan ? { ran: { model: lastRan } } : {}) }); lastHeartbeat = Date.now();
+        const hb = await call("heartbeat", { client: clientInfo, note, auth: authReport(auth), ...(lastRan ? { ran: { model: lastRan } } : {}), ...(limits ? { limits } : {}) }); lastHeartbeat = Date.now();
         if (note !== noted) console.error(`${as}: ${note}`); noted = note;
         const next = hb && typeof hb === "object" && hb.run ? hb.run : null;
         if (JSON.stringify(next) !== JSON.stringify(runCfg)) { runCfg = next; console.error(`${as}: runs with ${runWords(runCfg)}`); }
