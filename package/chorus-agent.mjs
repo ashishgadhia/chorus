@@ -203,14 +203,31 @@ const USAGE_URL = process.env.CHORUS_USAGE_URL || "https://api.anthropic.com/api
 const WINDOW_LABELS = { five_hour: "5-hour", seven_day: "Weekly · all models", seven_day_opus: "Weekly · Opus", seven_day_sonnet: "Weekly · Sonnet", seven_day_oauth_apps: "Weekly · apps" };
 const num = (v) => typeof v === "number" && Number.isFinite(v) ? v : null;
 const whenIso = (v) => { if (v == null) return null; const d = typeof v === "number" ? new Date(v * 1000) : new Date(v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
-/** The endpoint's answer as a limits report: the named windows, the per-model weekly windows, the usage credits (minor units to major). Pure. */
+/** The endpoint's answer as a limits report. The windows come from its `limits` list when it has one (kind session, weekly_all
+ *  or weekly_scoped with the model or surface in scope; severity critical is a full window), else from the named fields
+ *  (five_hour, seven_day, …) and model_scoped; the credits from `spend` (minor units with an exponent), else extra_usage (cents). Pure. */
 export function limitsFromUsage(j, plan = null) {
   if (!j || typeof j !== "object" || Array.isArray(j)) return null;
   const windows = [];
-  for (const [key, label] of Object.entries(WINDOW_LABELS)) { const w = j[key]; const u = num(w?.utilization); if (u === null) continue; windows.push({ key, label, utilization: u, resetsAt: whenIso(w.resets_at), status: typeof w.status === "string" ? w.status : null }); }
-  for (const m of Array.isArray(j.model_scoped) ? j.model_scoped : []) { const u = num(m?.utilization); if (u === null) continue; const name = String(m.display_name || "model"); windows.push({ key: `model:${name.toLowerCase()}`, label: `Weekly · ${name}`, utilization: u, resetsAt: whenIso(m.resets_at), status: null }); }
-  const x = j.extra_usage && typeof j.extra_usage === "object" ? j.extra_usage : null;
-  const credits = x && (num(x.used_credits) !== null || num(x.monthly_limit) !== null) ? { used: (num(x.used_credits) ?? 0) / 100, limit: num(x.monthly_limit) === null ? null : x.monthly_limit / 100, currency: String(x.currency || "USD").toUpperCase(), enabled: x.is_enabled !== false } : null;
+  const status = (sev) => sev === "critical" ? "rejected" : sev === "warning" ? "allowed_warning" : sev ? "allowed" : null;
+  for (const l of Array.isArray(j.limits) ? j.limits : []) {
+    const u = num(l?.percent); if (u === null) continue;
+    const scopeName = l.scope?.model?.display_name || l.scope?.surface || null;
+    const key = l.kind === "session" ? "five_hour" : l.kind === "weekly_all" ? "seven_day" : scopeName ? `model:${String(scopeName).toLowerCase()}` : String(l.kind || "window");
+    const label = l.kind === "session" ? WINDOW_LABELS.five_hour : l.kind === "weekly_all" ? WINDOW_LABELS.seven_day : scopeName ? `Weekly · ${scopeName}` : String(l.kind || "window");
+    if (windows.some((w) => w.key === key)) continue;
+    windows.push({ key, label, utilization: u, resetsAt: whenIso(l.resets_at), status: status(l.severity) });
+  }
+  if (!windows.length) {
+    for (const [key, label] of Object.entries(WINDOW_LABELS)) { const w = j[key]; const u = num(w?.utilization); if (u === null) continue; windows.push({ key, label, utilization: u, resetsAt: whenIso(w.resets_at), status: typeof w.status === "string" ? w.status : null }); }
+    for (const m of Array.isArray(j.model_scoped) ? j.model_scoped : []) { const u = num(m?.utilization); if (u === null) continue; const name = String(m.display_name || "model"); windows.push({ key: `model:${name.toLowerCase()}`, label: `Weekly · ${name}`, utilization: u, resetsAt: whenIso(m.resets_at), status: null }); }
+  }
+  let credits = null;
+  const sp = j.spend && typeof j.spend === "object" ? j.spend : null;
+  const money = (m) => { const a = num(m?.amount_minor); if (a === null) return null; const e = num(m.exponent) ?? 2; return Math.round(a) / Math.pow(10, e); };
+  if (sp && money(sp.used) !== null) credits = { used: money(sp.used), limit: money(sp.limit), currency: String(sp.used?.currency || sp.limit?.currency || "USD").toUpperCase(), enabled: sp.enabled !== false };
+  else { const x = j.extra_usage && typeof j.extra_usage === "object" ? j.extra_usage : null;
+    if (x && (num(x.used_credits) !== null || num(x.monthly_limit) !== null)) credits = { used: (num(x.used_credits) ?? 0) / 100, limit: num(x.monthly_limit) === null ? null : x.monthly_limit / 100, currency: String(x.currency || "USD").toUpperCase(), enabled: x.is_enabled !== false }; }
   if (!windows.length && !credits) return null;
   return { source: "endpoint", plan: plan || null, windows, credits, at: new Date().toISOString() };
 }

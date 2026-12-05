@@ -32,6 +32,9 @@ if ! docker-credential-gcr configure-docker --registries="${IMAGE%%/*}" >/dev/nu
   TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' 'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token' | sed -E 's/.*"access_token" *: *"([^"]+)".*/\1/')
   [ -n "$TOKEN" ] && echo "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${IMAGE%%/*}" >/dev/null
 fi
+# every deploy leaves an image behind (1.5 GB each, Chromium and Claude Code inside) and the docker disk is 26 GB: keep
+# only what a container runs, or the pull fails with no space left and the box restarts the old containers (Dec 5)
+docker image prune -af >/dev/null 2>&1 || true
 docker pull "$IMAGE"
 
 IFS=',' read -ra NAMES <<< "$AGENTS"
