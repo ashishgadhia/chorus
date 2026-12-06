@@ -77,6 +77,8 @@ export const RUN_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const modelLabel = (id: string | null | undefined) => !id ? "" : (RUN_MODELS.find((m) => m.id === id)?.label ?? id);
 /** One entry of an agent's desk: a file with its type, or a folder. */
 export interface DeskEntry { name: string; kind: "file" | "dir"; size: number; mtime: string; type?: string }
+/** A desk file at a path-style address, for an HTML page: its relative links resolve to the desk. */
+export const deskRawUrl = (agentId: string, path: string) => `/api/console/agents/${encodeURIComponent(agentId)}/desk/raw/${path.split("/").map(encodeURIComponent).join("/")}`;
 export const deskUrl = (agentId: string, path: string, download = false) => `/api/console/agents/${encodeURIComponent(agentId)}/desk/file?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`;
 /** Where an agent runs, declared by its connector: a laptop names itself; a container is named by the box that started it. */
 export interface HostInfo { kind: "laptop" | "container" | "vm" | "managed"; name: string; provider?: string; zone?: string; box?: string; container?: string; image?: string; inferred?: boolean }

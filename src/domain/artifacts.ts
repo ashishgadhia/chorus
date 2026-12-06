@@ -68,7 +68,7 @@ export async function promoteArtifact(ctx: Ctx, by: MemberRef, project: ProjectD
   const a = await ctx.store.artifacts.findOne({ _id: id, projectId: project._id });
   if (!a) throw new ChorusError(404, "no artifact with that id in this project", "no_artifact");
   if (a.onboardingId && (project.shelf ?? []).some((s) => s.id === a.onboardingId)) throw new ChorusError(409, `"${a.title}" is already on Onboarding of ${project.name}`, "shelf_duplicate");
-  const url = a.url ?? `${ctx.config.PUBLIC_URL}/api/console/agents/${encodeURIComponent(a.by.id)}/desk/file?path=${encodeURIComponent(a.path!)}`;
+  const url = a.url ?? `${ctx.config.PUBLIC_URL}/api/console/agents/${encodeURIComponent(a.by.id)}/desk/raw/${a.path!.split("/").map(encodeURIComponent).join("/")}`;
   const item = await addShelfItem(ctx, by, project, { title: a.title, url, purpose: purpose?.trim() || a.purpose || undefined, access: a.access || (a.path ? "on the console: the agent's desk" : undefined) });
   await ctx.store.artifacts.updateOne({ _id: a._id }, { $set: { onboardingId: item.id } });
   return { ...a, onboardingId: item.id };

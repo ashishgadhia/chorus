@@ -23,7 +23,7 @@ export function deskHeaders(name: string, type: string, size: number, download: 
   if (download) return { ...h, "content-type": "application/octet-stream", "content-disposition": attach };
   if (INLINE.has(type)) return { ...h, "content-type": type, "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(name)}` };
   if (TEXT(type)) return { ...h, "content-type": "text/plain; charset=utf-8", "content-disposition": "inline" };
-  if (type === "text/html") return { ...h, "content-type": "text/html; charset=utf-8", "content-disposition": "inline", "content-security-policy": "sandbox; default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:" };
+  if (type === "text/html") return { ...h, "content-type": "text/html; charset=utf-8", "content-disposition": "inline", "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; font-src data:" };
   return { ...h, "content-type": "application/octet-stream", "content-disposition": attach };
 }
 
@@ -39,16 +39,19 @@ export function mountDesk(r: Router, ctx: Ctx, mine: (req: Request) => Promise<A
   const deskPath = (req: Request) => String(req.query.path ?? "").slice(0, 1024);
 
   r.get("/agents/:id/desk", wrap(async (req, res) => { const a = await mine(req); res.json(req.query.stat ? await deskStat(a._id, deskPath(req)) : await deskList(a._id, deskPath(req))); }));
-  r.get("/agents/:id/desk/file", wrap(async (req, res) => {
+  // the file by query (?path=) and by path (/desk/raw/<path>): the second is what an HTML page is opened at, so its own
+  // relative links (an image beside it, a stylesheet) resolve to the desk too
+  const serveFile = async (req: Request, res: Response, p: string) => {
     const a = await mine(req);
-    const p = deskPath(req);
     let started = false;
     await deskRead(a._id, p, (c) => {
       if (!started) { started = true; res.writeHead(200, deskHeaders(base(p), c.type, c.size, req.query.download === "1")); }
       if (c.data.length) res.write(c.data);
       if (c.last) res.end();
     }).catch((e) => { if (started) { res.destroy(); throw e; } throw e; });
-  }));
+  };
+  r.get("/agents/:id/desk/file", wrap((req, res) => serveFile(req, res, deskPath(req))));
+  r.get("/agents/:id/desk/raw/*", wrap((req, res) => serveFile(req, res, String((req.params as Record<string, string>)[0] ?? "").slice(0, 1024))));
   r.put("/agents/:id/desk/file", rawDeskBody(), wrap(async (req, res) => {
     const a = await mine(req);
     const p = deskPath(req);

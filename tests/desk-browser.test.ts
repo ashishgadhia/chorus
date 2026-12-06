@@ -101,6 +101,11 @@ describe("the desk", () => {
     expect(await pdf.text()).toBe("%PDF-1.4 stand-in");   // the two chunks, in order
     const html = await raw(creator, "GET", `/agents/${agentId}/desk/file?path=desk/page.html`);
     expect(html.headers.get("content-type")).toMatch(/^text\/html/); expect(html.headers.get("content-security-policy")).toMatch(/^sandbox; default-src 'none'/); expect(html.headers.get("x-content-type-options")).toBe("nosniff");
+    // the same page at its path-style address, where its relative links resolve to the desk; images from the desk are allowed in the sandbox
+    const byPath = await raw(creator, "GET", `/agents/${agentId}/desk/raw/desk/page.html`);
+    expect(byPath.status).toBe(200); expect(byPath.headers.get("content-type")).toMatch(/^text\/html/); expect(byPath.headers.get("content-security-policy")).toMatch(/img-src 'self' data: blob:/);
+    expect(await byPath.text()).toBe(await (await raw(creator, "GET", `/agents/${agentId}/desk/file?path=desk/page.html`)).text());
+    expect((await raw(creator, "GET", `/agents/${agentId}/desk/raw/desk/notes/plan.md`)).headers.get("content-type")).toBe("text/plain; charset=utf-8");
     const md = await raw(creator, "GET", `/agents/${agentId}/desk/file?path=desk/notes/plan.md`);
     expect(md.headers.get("content-type")).toBe("text/plain; charset=utf-8"); expect(await md.text()).toBe("# plan\n\n- read first\n");
     const png = await raw(creator, "GET", `/agents/${agentId}/desk/file?path=work/shot.png&download=1`);
@@ -142,7 +147,7 @@ describe("the artifacts", () => {
     await c.close();
     const list = (await h.api(creator, "GET", `/agents/${agentId}/artifacts`)).body as any[];
     expect(list.map((a) => a.title)).toEqual(["What's new, week 49", "The sandbox map"]);
-    expect(list[0]).toMatchObject({ kind: "page", path: "out/pages/whats-new-49.html", open: `/api/console/agents/${encodeURIComponent(agentId)}/desk/file?path=out%2Fpages%2Fwhats-new-49.html`, version: 1, onboarding: false });
+    expect(list[0]).toMatchObject({ kind: "page", path: "out/pages/whats-new-49.html", open: `/api/console/agents/${encodeURIComponent(agentId)}/desk/raw/out/pages/whats-new-49.html`, version: 1, onboarding: false });
     expect(list[1]).toMatchObject({ project: "sandbox", kind: "doc", url: "https://claude.ai/artifact/sandbox-map", open: "https://claude.ai/artifact/sandbox-map", purpose: "Where things are.", access: "shared with the admins" });
   });
 });

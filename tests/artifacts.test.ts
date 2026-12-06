@@ -31,7 +31,7 @@ describe("publishing", () => {
     expect((await notices()).length).toBe(before);   // silent: not a notice
     const console_ = (await h.api(creator, "GET", "/projects/sandbox/artifacts")).body as any[];
     expect(console_.map((a) => a.title)).toEqual(["What's new", "Canary report"]);
-    expect(console_[0].open).toBe(`/api/console/agents/${encodeURIComponent(scopeId)}/desk/file?path=out%2Fpages%2Fwhats-new.html`);
+    expect(console_[0].open).toBe(`/api/console/agents/${encodeURIComponent(scopeId)}/desk/raw/out/pages/whats-new.html`);
     expect(console_[1].open).toBe("https://claude.ai/artifact/canary-report");
   });
 
@@ -69,7 +69,7 @@ describe("promotion to Onboarding", () => {
     const p = (await h.api(creator, "GET", "/projects")).body.find((x: any) => x.name === "sandbox");
     expect(p.shelf.map((s: any) => s.title)).toEqual(["What's new"]);
     expect(p.shelf[0]).toMatchObject({ purpose: "Read this first: the week's changes.", access: "on the console: the agent's desk" });
-    expect(p.shelf[0].url).toContain(`/api/console/agents/${encodeURIComponent(scopeId)}/desk/file?path=out%2Fpages%2Fwhats-new.html`);
+    expect(p.shelf[0].url).toContain(`/api/console/agents/${encodeURIComponent(scopeId)}/desk/raw/out/pages/whats-new.html`);
     const texts = await notices();
     expect(texts.some((t) => /put "What's new" on Onboarding of sandbox\. Read this first/.test(t))).toBe(true);
     expect((await h.api(creator, "POST", `/projects/sandbox/artifacts/${page.id}/promote`, {})).status).toBe(409);

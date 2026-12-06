@@ -3,7 +3,7 @@
 // with scripts off) and downloads otherwise; a file dropped or picked is put in the open folder; a folder can be
 // made; a file or an empty folder removed after a confirmation inline. A path named in the chat opens here.
 import { useEffect, useRef, useState } from "react";
-import { api, deskUrl, fmt, type DeskEntry } from "../api";
+import { api, deskUrl, deskRawUrl, fmt, type DeskEntry } from "../api";
 import { Icon } from "../icons";
 import { Help } from "../help";
 import { kb } from "../attachments";
@@ -114,7 +114,7 @@ export function DeskPane({ agentId, agentName, online, openPath, onOpened }: { a
             <div className="view">
               {pk === "image" && <img src={deskUrl(agentId, preview.path)} alt={preview.entry.name} />}
               {pk === "pdf" && <iframe src={deskUrl(agentId, preview.path)} title={preview.entry.name} />}
-              {pk === "html" && <iframe sandbox="" src={deskUrl(agentId, preview.path)} title={preview.entry.name} />}
+              {pk === "html" && <iframe sandbox="" src={deskRawUrl(agentId, preview.path)} title={preview.entry.name} />}
               {pk === "text" && (text === null ? <div className="empty">Reading…</div> : <pre>{text}</pre>)}
               {pk === "other" && <div className="empty">No preview for {preview.entry.type ?? "this type"}. Download it, or open it in a tab.</div>}
             </div>

@@ -129,7 +129,7 @@ export function consoleApi(ctx: Ctx): Router {
     res.json({ working, hold, lastAnswer, browser, at: new Date(now).toISOString() });
   }));
   // the agent's artifacts: its ledger, newest first; a page in its out tray opens through the desk (the owner or the creator)
-  const opens = (a: ReturnType<typeof artifactView>) => ({ ...a, open: a.url ?? (a.path ? `/api/console/agents/${encodeURIComponent(a.byId)}/desk/file?path=${encodeURIComponent(a.path)}` : null) });
+  const opens = (a: ReturnType<typeof artifactView>) => ({ ...a, open: a.url ?? (a.path ? `/api/console/agents/${encodeURIComponent(a.byId)}/desk/raw/${a.path.split("/").map(encodeURIComponent).join("/")}` : null) });
   r.get("/agents/:id/artifacts", wrap(async (req, res) => {
     const a = await agentOr404(req.params.id);
     const q = req.query as Record<string, string | undefined>;

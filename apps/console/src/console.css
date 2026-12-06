@@ -500,7 +500,7 @@ th .ch-help { width: 14px; height: 14px; font-size: 9.5px; margin-left: 0.3rem; 
 .ch-artifact p { margin: 0; font-size: 0.9rem; color: var(--muted); }
 .ch-artifact .meta { display: flex; flex-wrap: wrap; gap: 0.3rem 0.6rem; align-items: center; font-size: 0.8rem; }
 /* the meter: how the agent runs and where its sign-in stands against its limits */
-.ch-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; font-size: 0.8rem; color: var(--muted); padding: 0.25rem 0; }
+.ch-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; font-size: 0.8rem; color: var(--muted); flex: 1 1 100%; }   /* a full row of the console bar, under the tabs */
 .ch-meter .plain { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--fg); font-weight: 600; text-decoration: none; }
 .ch-meter .plain:hover { text-decoration: underline; }
 .ch-meter .win { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
